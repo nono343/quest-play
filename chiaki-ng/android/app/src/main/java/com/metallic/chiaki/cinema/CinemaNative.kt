@@ -31,20 +31,18 @@ object CinemaNative
 	/** Lo que hay detrás de la pantalla (lo gestiona [CinemaBackground]). */
 	const val BG_BLACK = 0
 	const val BG_PASSTHROUGH = 1
-	const val BG_ENVIRONMENT = 2
-	const val BG_ROOM3D = 3
 	/** Entorno 3D de un paquete .qpenv (ver [setScene]) */
 	const val BG_SCENE = 4
 	const val SUPPORT_PASSTHROUGH = 1
-	const val SUPPORT_ENVIRONMENT = 2
-	const val SUPPORT_ROOM3D = 4
 	const val SUPPORT_SCENE = 8
-	/** Color de la imagen (sRGB 0..1; izquierda, centro, derecha: 9 valores) que ilumina la sala 3D. */
+	/** Tamaño y distancia de la pantalla, como factores sobre la colocación de cada fondo (1 = como viene). */
+	@JvmStatic external fun setScreenAdjust(ptr: Long, scale: Float, push: Float)
+	/** La pantalla tal como se pinta: ancho y distancia al centro, en metros. */
+	@JvmStatic external fun screenGeometry(ptr: Long): FloatArray?
+	/** Color de la imagen (sRGB 0..1; izquierda, centro, derecha: 9 valores) que ilumina el entorno 3D. */
 	@JvmStatic external fun setScreenLight(ptr: Long, rgb: FloatArray)
-	/** Depuración: guardar lo que ve el ojo izquierdo en la sala 3D (RGBA crudo con cabecera «ancho alto\n»). */
+	/** Depuración: guardar lo que ve el ojo izquierdo en el entorno 3D (RGBA crudo con cabecera «ancho alto\n»). */
 	@JvmStatic external fun captureRoom(ptr: Long, path: String)
-	/** Superficie del fondo 360° (equirectangular 2:1); null si las gafas no lo admiten. */
-	@JvmStatic external fun environmentSurface(ptr: Long): Surface?
 	/** Bits SUPPORT_*; válido cuando el estado es READY. */
 	@JvmStatic external fun backgroundSupport(ptr: Long): Int
 	/** Paquete .qpenv (scripts/quest-environments.py) que se muestra con el fondo BG_SCENE; null = ninguno. */

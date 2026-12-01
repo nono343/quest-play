@@ -86,21 +86,34 @@ class Preferences(context: Context)
 	var cinemaHudMode
 		get() = sharedPreferences.getInt("quest_cinema_hud_mode", 0)
 		set(value) { sharedPreferences.edit().putInt("quest_cinema_hud_mode", value).apply() }
-	var cinemaSize
-		get() = sharedPreferences.getInt("quest_cinema_size", 2)
-		set(value) { sharedPreferences.edit().putInt("quest_cinema_size", value).apply() }
-	/** Distancia de la pantalla de cine: 0 cerca (1:1) … 3 muy lejos. Se guarda como texto para la lista de Ajustes. */
-	var cinemaDistance
-		get() = sharedPreferences.getString("quest_cinema_distance", "0")?.toIntOrNull()?.coerceIn(0, 3) ?: 0
-		set(value) { sharedPreferences.edit().putString("quest_cinema_distance", value.coerceIn(0, 3).toString()).apply() }
+	/**
+	 * Tamaño y distancia de la pantalla de cine en un fondo («free» = sin entorno; si no, el nombre del entorno):
+	 * factores sobre su colocación propia (1, 1 = como viene). Sin guardar en «free», se toman de los antiguos
+	 * ajustes de tamaño (5 anchos) y distancia (4 ángulos).
+	 */
+	fun cinemaAdjust(key: String): FloatArray
+	{
+		sharedPreferences.getString("quest_cinema_adjust_$key", null)?.split(",")?.mapNotNull { it.toFloatOrNull() }
+			?.takeIf { it.size == 2 }?.let { return it.toFloatArray() }
+		if(key != "free" || !(sharedPreferences.contains("quest_cinema_size") || sharedPreferences.contains("quest_cinema_distance")))
+			return floatArrayOf(1f, 1f)
+		val w = floatArrayOf(3.2f, 4.0f, 4.6f, 5.6f, 7.0f)[sharedPreferences.getInt("quest_cinema_size", 2).coerceIn(0, 4)]
+		val deg = floatArrayOf(77.4f, 66f, 56f, 46f)[sharedPreferences.getString("quest_cinema_distance", "0")?.toIntOrNull()?.coerceIn(0, 3) ?: 0]
+		val d = w / Math.toRadians(deg.toDouble()).toFloat()
+		return floatArrayOf(w / CinemaBackground.BASE_WIDTH, d / CinemaBackground.BASE_DISTANCE)
+	}
+	fun setCinemaAdjust(key: String, scale: Float, push: Float)
+	{
+		sharedPreferences.edit().putString("quest_cinema_adjust_$key", "%.2f,%.2f".format(java.util.Locale.ROOT, scale, push)).apply()
+	}
 	/** Forma de la pantalla de cine: 0 curva, 1 suave, 2 plana. Texto para la lista de Ajustes. */
 	var cinemaCurve
 		get() = sharedPreferences.getString("quest_cinema_curve", "0")?.toIntOrNull()?.coerceIn(0, 2) ?: 0
 		set(value) { sharedPreferences.edit().putString("quest_cinema_curve", value.coerceIn(0, 2).toString()).apply() }
-	/** Fondo del modo cine (ver CinemaBackground.STYLES). Texto para la lista de Ajustes. */
+	/** Fondo del modo cine (índice de CinemaBackground). Se guarda su clave (CinemaBackground.KEYS) para la lista de Ajustes. */
 	var cinemaBackground
-		get() = sharedPreferences.getString("quest_cinema_background", "0")?.toIntOrNull()?.coerceIn(0, CinemaBackground.COUNT - 1) ?: 0
-		set(value) { sharedPreferences.edit().putString("quest_cinema_background", value.coerceIn(0, CinemaBackground.COUNT - 1).toString()).apply() }
+		get() = CinemaBackground.indexOfKey(sharedPreferences.getString("quest_cinema_background", "black"))
+		set(value) { sharedPreferences.edit().putString("quest_cinema_background", CinemaBackground.KEYS[value.coerceIn(0, CinemaBackground.COUNT - 1)]).apply() }
 	var debandLevel
 		get() = sharedPreferences.getInt("quest_deband_level", 1)
 		set(value) { sharedPreferences.edit().putInt("quest_deband_level", value).apply() }

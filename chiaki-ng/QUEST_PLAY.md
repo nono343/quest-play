@@ -57,7 +57,7 @@ En la pantalla de inicio elige **PlayStation 5** o **Xbox**.
 |---|---|---|
 | Modo cine | Activado | Pantalla curva en VR a 120 Hz. Desactivado: ventana 2D |
 | Forma de la pantalla (modo cine) | Curva | Curva, curva suave (la mitad de curvatura) o plana. Ocupan el mismo ángulo de visión; la plana es una capa rectangular del sistema |
-| Fondo (modo cine) | Negro | Lo que se ve alrededor de la pantalla: negro, tu sala (passthrough, normal o en penumbra), sala de cine, espacio, atardecer, neón tropical o luz ambiente (las paredes toman el color de la imagen del juego). Los entornos 360° los pinta `cinema/CinemaBackground.kt` y van en una capa equirectangular a distancia infinita, debajo de la pantalla. También los 15 entornos 3D de abajo, si están instalados |
+| Fondo (modo cine) | Negro | Lo que se ve alrededor de la pantalla: negro, tu sala (passthrough, normal o en penumbra) o uno de los 15 entornos 3D de abajo, si están instalados |
 | Fluidez 60 fps (experimental) | Desactivado | Interpolación de fotogramas para juegos a 30 fps |
 | Contador | Desactivado | Fotogramas, Hz y latencia |
 | PIN de inicio de sesión | — | 4 dígitos. Se envía solo si la PS5 lo pide |
@@ -77,8 +77,8 @@ adb push entornos\. /sdcard/Android/data/app.questplay/files/environments/
 Los que falten salen como «(sin instalar)» en el menú «Cine». Cómo funcionan:
 
 - `scripts/quest-environments.py` lee el `.obb` (motor Xenko 3.2), coloca la sala con el espectador en el origen y deja las texturas en ASTC 4×4, que la GPU de las Quest lee sin descomprimir. Formato `.qpenv` descrito en el propio script.
-- `cpp/cinema-scene.c` lee el paquete en otro hilo y sube una textura por fotograma (sin tirones); se pinta en la misma capa 3D que la sala de cine (`cinema-room.c`). Al elegir otro fondo se libera la memoria.
-- La pantalla del juego se coloca según la sala: en los **cines** (auditorio, cine oscuro, cine en casa, sala de proyección, cine privado, terraza) va encima de su pantalla, con su tamaño, altura y curva (la forma y el tamaño de Ajustes no cuentan). Donde hay un **monitor o una tele** delante (apartamentos, sala gaming, sala de ordenadores, primera clase) va en su sitio y a su distancia, pero con el ángulo de visión elegido en Ajustes. En el río y los cielos, como esté en Ajustes.
+- `cpp/cinema-scene.c` lee el paquete en otro hilo y sube una textura por fotograma (sin tirones); se pinta en una capa 3D debajo de la pantalla (`cinema-room.c`). Al elegir otro fondo se libera la memoria.
+- La pantalla del juego empieza colocada según la sala: en los **cines** (auditorio, cine oscuro, cine en casa, sala de proyección, cine privado, terraza) va encima de su pantalla, con su tamaño, altura y curva (la forma de Ajustes no cuenta). Donde hay un **monitor o una tele** delante (apartamentos, sala gaming, sala de ordenadores, primera clase) va en su sitio y a su distancia, ocupando 77°. En el río, los cielos y sin entorno, 4,6 m de ancho a 3,4 m (77°, 1:1, la más nítida). Desde ahí se agranda o achica y se acerca o aleja con los atajos o el menú «Cine»; cada entorno recuerda su ajuste (al acercar o alejar se mantiene el ancho en metros).
 - Las texturas de «luz de pantalla» de algunas salas (sala de proyección, sala gaming, terraza, primera clase) se tiñen con el color de la imagen del juego; las teles y monitores de la sala brillan con ese color.
 - No se usan los vídeos de fondo que trae el `.obb` (apartamentos, primera clase, terraza): se ve la sala fija.
 
@@ -94,10 +94,12 @@ Mantén **Create** (Share en DualShock 4, Vista en Xbox) y pulsa otro botón. Es
 | ← | Sombras: +0 … +3 |
 | △ / Y | Nitidez: no → media → alta |
 | ✕ / A | Limpieza de compresión: no → suave → fuerte |
-| L1 / R1 | Tamaño de la pantalla de cine (solo modo cine) |
+| L1 / R1 | Achicar / agrandar la pantalla, un 10 % cada vez (solo modo cine; también con Xbox). Cada entorno recuerda el suyo |
+| L2 / R2 | Acercar / alejar la pantalla, un 10 % cada vez (solo modo cine; también con Xbox) |
+| R3 | Tamaño y distancia como vienen en el fondo (solo modo cine; también con Xbox) |
 | □ / X | Guardar 6 fotogramas para analizarlos en el PC (solo modo cine) |
 | ○ / B | 3D: no → suave → intenso (solo modo cine) |
-| L3 | Menú «Cine» (solo modo cine; también con Xbox): ↑↓ fondo (cambia en directo), ←→ en «Pantalla» curva/suave/plana, ✕ guardar, ○ cancelar |
+| L3 | Menú «Cine» (solo modo cine; también con Xbox): ↑↓ fondo (cambia en directo); ←→ en las filas de abajo: forma (curva/suave/plana), tamaño y distancia. ✕ guardar, ○ cancelar (el fondo y la forma; el tamaño y la distancia se guardan al momento) |
 
 ### Mandos Touch (modo cine, PS5/PS4)
 
@@ -111,7 +113,8 @@ Mantén **Create** (Share en DualShock 4, Vista en Xbox) y pulsa otro botón. Es
 | Menú mantenido + stick izq. | Cruceta |
 | Menú + A · B · Y | Panel táctil · Create · PS |
 | Menú + gatillo der. · izq. | 3D · panel de estadísticas |
-| Menú + X | Menú «Cine»: stick ↑↓ fondo, ←→ forma de la pantalla, A guardar, B cancelar |
+| Menú + agarre izq. · der. | Acercar · alejar la pantalla |
+| Menú + X | Menú «Cine»: stick ↑↓ fondo, ←→ forma, tamaño y distancia de la pantalla, A guardar, B cancelar |
 
 Se puede desactivar en *Ajustes → Mandos Touch como mando de PlayStation*. Si hay un DualSense conectado, los dos funcionan a la vez. La vibración del juego llega a los Touch (y al mando Bluetooth) si está activada *Ajustes → Vibración*.
 

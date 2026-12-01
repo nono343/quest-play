@@ -37,14 +37,6 @@
             app:defaultValue="true" />
 
         <ListPreference
-            app:key="quest_cinema_distance"
-            app:title="Distancia de la pantalla (modo cine)"
-            app:entries="@array/quest_cinema_distance_names"
-            app:entryValues="@array/quest_cinema_distance_values"
-            app:defaultValue="0"
-            app:useSimpleSummaryProvider="true" />
-
-        <ListPreference
             app:key="quest_cinema_curve"
             app:title="Forma de la pantalla (modo cine)"
             app:entries="@array/quest_cinema_curve_names"
@@ -57,7 +49,7 @@
             app:title="Fondo (modo cine)"
             app:entries="@array/quest_cinema_background_names"
             app:entryValues="@array/quest_cinema_background_values"
-            app:defaultValue="0"
+            app:defaultValue="black"
             app:useSimpleSummaryProvider="true" />
 
         <ListPreference

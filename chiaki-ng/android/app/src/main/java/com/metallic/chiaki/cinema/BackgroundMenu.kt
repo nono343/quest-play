@@ -1,6 +1,7 @@
-// Quest Play – menú «Cine» dentro de la VR, sin salir del juego: fondo y forma de la pantalla.
+// Quest Play – menú «Cine» dentro de la VR, sin salir del juego: fondo, forma, tamaño y distancia de la pantalla.
 // Se abre con Create + L3 (mando) o Menú + X (Touch). ↑↓ recorren la lista (el fondo cambia en directo);
-// en la fila «Pantalla», ←→ eligen curva / suave / plana. ✕/A guarda, ○/B vuelve a como estaba.
+// en las filas de abajo, ←→ eligen la forma (curva / suave / plana), agrandan o achican y acercan o alejan.
+// ✕/A guarda, ○/B vuelve al fondo y la forma de antes (el tamaño y la distancia se guardan al momento).
 // Mientras está abierto, los botones no llegan al juego.
 package com.metallic.chiaki.cinema
 
@@ -12,6 +13,7 @@ import android.graphics.Typeface
 import android.view.KeyEvent
 import android.view.MotionEvent
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class BackgroundMenu(
 	private val bg: CinemaBackground,
@@ -22,9 +24,12 @@ class BackgroundMenu(
 {
 	companion object
 	{
-		private val SCREEN_ROW = CinemaBackground.COUNT
-		/** Filas de fondos que caben en el panel de 1024x512 */
-		private const val VISIBLE_ROWS = 9
+		private val SHAPE_ROW = CinemaBackground.COUNT
+		private val SIZE_ROW = CinemaBackground.COUNT + 1
+		private val DIST_ROW = CinemaBackground.COUNT + 2
+		private val ROWS = CinemaBackground.COUNT + 3
+		/** Filas de fondos que caben en el panel de 1024x512 (con las tres de la pantalla debajo) */
+		private const val VISIBLE_ROWS = 7
 	}
 
 	var open = false; private set
@@ -47,23 +52,26 @@ class BackgroundMenu(
 	/** ↑↓: siguiente fila disponible (los fondos se aplican al pasar por ellos). */
 	private fun move(d: Int)
 	{
-		val rows = CinemaBackground.COUNT + 1
 		var s = sel
-		for(i in 0 until rows)
+		for(i in 0 until ROWS)
 		{
-			s = (s + d + rows) % rows
-			if(s == SCREEN_ROW || bg.isSupported(s)) break
+			s = (s + d + ROWS) % ROWS
+			if(s >= SHAPE_ROW || bg.isSupported(s)) break
 		}
 		sel = s
-		if(sel != SCREEN_ROW) bg.select(sel)
+		if(sel < SHAPE_ROW) bg.select(sel)
 	}
 
-	/** ←→: en la fila de la pantalla cambia la forma; en las demás, igual que ↑↓. */
+	/** ←→: en las filas de la pantalla cambian forma, tamaño o distancia; en las de fondos, igual que ↑↓. */
 	private fun side(d: Int)
 	{
-		if(sel != SCREEN_ROW) { move(d); return }
-		curve = (curve + d + 3) % 3
-		onCurve(curve)
+		when(sel)
+		{
+			SHAPE_ROW -> { curve = (curve + d + 3) % 3; onCurve(curve) }
+			SIZE_ROW -> bg.resize(d)
+			DIST_ROW -> bg.move(d)
+			else -> move(d)
+		}
 	}
 
 	private fun confirm() { open = false; onClose(true) }
@@ -152,37 +160,41 @@ class BackgroundMenu(
 	/** Dibuja el menú arriba a la izquierda (el lienzo ya viene invertido para OpenXR). */
 	fun draw(c: Canvas)
 	{
-		val rowH = 40f
+		val rowH = 38f
 		val w = 640f
-		val top = 60f
+		val top = 58f
 		val visible = minOf(VISIBLE_ROWS, CinemaBackground.COUNT)
 		// mover la ventana lo justo para que se vea la fila elegida
-		if(sel != SCREEN_ROW)
+		if(sel < SHAPE_ROW)
 		{
 			if(sel < first) first = sel
 			if(sel >= first + visible) first = sel - visible + 1
 		}
 		first = first.coerceIn(0, CinemaBackground.COUNT - visible)
-		val h = top + visible * rowH + 10f + rowH + 46f
+		val h = top + visible * rowH + 10f + 3 * rowH + 44f
 		c.drawRoundRect(RectF(0f, 0f, w, h), 26f, 26f, boxPaint)
-		c.drawText("Cine · fondo", 30f, 44f, titlePaint)
-		if(first > 0) c.drawText("▲", w - 56f, 44f, hintPaint)
+		c.drawText("Cine", 30f, 42f, titlePaint)
+		if(first > 0) c.drawText("▲", w - 56f, 42f, hintPaint)
 		var y = top
+		fun row(i: Int, text: String, paint: Paint = itemPaint)
+		{
+			if(i == sel) c.drawRoundRect(RectF(16f, y + 2f, w - 16f, y + rowH - 2f), 12f, 12f, selPaint)
+			c.drawText(text, 34f, y + 28f, paint)
+			y += rowH
+		}
 		for(i in first until first + visible)
 		{
 			val name = CinemaBackground.NAMES[i].replaceFirstChar { it.uppercase() }
 			val ok = bg.isSupported(i)
-			if(i == sel) c.drawRoundRect(RectF(16f, y + 2f, w - 16f, y + rowH - 2f), 12f, 12f, selPaint)
-			val label = when { ok -> name; bg.isMissing(i) -> "$name (sin instalar)"; else -> "$name (no disponible)" }
-			c.drawText(label, 34f, y + 29f, if(ok) itemPaint else offPaint)
-			y += rowH
+			row(i, when { ok -> name; bg.isMissing(i) -> "$name (sin instalar)"; else -> "$name (no disponible)" }, if(ok) itemPaint else offPaint)
 		}
 		if(first + visible < CinemaBackground.COUNT) c.drawText("▼", w - 56f, y - 8f, hintPaint)
 		c.drawLine(24f, y + 5f, w - 24f, y + 5f, linePaint)
 		y += 10f
-		if(sel == SCREEN_ROW) c.drawRoundRect(RectF(16f, y + 2f, w - 16f, y + rowH - 2f), 12f, 12f, selPaint)
-		c.drawText("Pantalla:  ◀  " + CinemaNative.CURVE_NAMES[curve] + "  ▶", 34f, y + 29f, itemPaint)
-		y += rowH
-		c.drawText("↑↓ elegir · ←→ forma · ✕/A guardar · ○/B cancelar", 30f, y + 32f, hintPaint)
+		val g = bg.geometry()
+		row(SHAPE_ROW, "Forma:  ◀  " + CinemaNative.CURVE_NAMES[curve] + "  ▶")
+		row(SIZE_ROW, "Tamaño:  ◀  %.1f m de ancho (%d %%)  ▶".format(g[0], (bg.scale * 100f).roundToInt()))
+		row(DIST_ROW, "Distancia:  ◀  %.1f m (%d %%)  ▶".format(g[1], (bg.push * 100f).roundToInt()))
+		c.drawText("↑↓ elegir · ←→ cambiar · ✕/A guardar · ○/B cancelar", 30f, y + 30f, hintPaint)
 	}
 }

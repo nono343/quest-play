@@ -2,6 +2,7 @@
 // Reutiliza la sesión de chiaki y la fluidez/colores de la ventana 2D; solo cambia el destino del vídeo.
 package com.metallic.chiaki.cinema
 
+import kotlin.math.roundToInt
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -44,11 +45,6 @@ class CinemaActivity : AppCompatActivity()
 		const val CINEMA_H = 1080
 		private const val RP_IN_USE = 4   // CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_IN_USE
 		private const val USER_SELECT = "LOGIN_USER_SELECT"   // ctrl.c: la PS5 rechazó el inicio de sesión
-		private val SIZES = floatArrayOf(3.2f, 4.0f, 4.6f, 5.6f, 7.0f)   // ancho de pantalla en metros
-		// Distancia, como ángulo horizontal que ocupa la pantalla. 77° ≈ 1920 px en la Quest 3 (1:1, la más nítida);
-		// más lejos se ve entera sin mover la cabeza, a cambio de que las gafas reduzcan la imagen.
-		val DISTANCE_DEG = floatArrayOf(77.4f, 66f, 56f, 46f)
-		val DISTANCE_NAMES = arrayOf("cerca (1:1)", "media", "lejos", "muy lejos")
 	}
 
 	private lateinit var viewModel: StreamViewModel
@@ -61,8 +57,6 @@ class CinemaActivity : AppCompatActivity()
 	private var hudMode = 0   // 0 solo Hz · 1 estadísticas · 2 oculto
 	private var message: String? = null
 	private var messageUntil = 0L
-	private var sizeIndex = 2
-	private var distanceIndex = 0
 	private var finishing = false
 	private var retries = 0
 	private var userSelectRetries = 0
@@ -81,7 +75,8 @@ class CinemaActivity : AppCompatActivity()
 				// --ei bg N: probar un fondo (ver CinemaBackground); --ei bg_next_ms M: pasar al siguiente cada M ms
 				if(intent.hasExtra("bg"))
 				{
-					val bg = CinemaBackground(xr, intent.getIntExtra("bg", 0), CinemaBackground.sceneDir(this))
+					val bg = CinemaBackground(xr, intent.getIntExtra("bg", 0), CinemaBackground.sceneDir(this), Preferences(this))
+					CinemaNative.setScreen(xr, CinemaBackground.BASE_WIDTH, CinemaBackground.BASE_DISTANCE)
 					background = bg
 					val curve = intent.getIntExtra("curve", 0)
 					CinemaNative.setCurve(xr, curve)
@@ -124,8 +119,6 @@ class CinemaActivity : AppCompatActivity()
 		viewModel.input.observe(this)
 		prefs = Preferences(this)
 		hudMode = prefs.cinemaHudMode.coerceIn(0, 2)
-		sizeIndex = prefs.cinemaSize.coerceIn(0, SIZES.size - 1)
-		distanceIndex = prefs.cinemaDistance.coerceIn(0, DISTANCE_DEG.size - 1)
 
 		window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 		setContentView(View(this).apply { setBackgroundColor(Color.BLACK) })
@@ -133,7 +126,7 @@ class CinemaActivity : AppCompatActivity()
 		// Pantalla de cine a la resolución nativa del vídeo (1:1 en la vista), con nitidez CAS y el filtro de enfoque de Meta
 		// Lado a lado: una mitad por ojo (con el 3D apagado, las dos mitades son iguales)
 		xr = CinemaNative.create(this, CINEMA_W * 2, CINEMA_H, true)
-		background = CinemaBackground(xr, prefs.cinemaBackground, CinemaBackground.sceneDir(this)).apply {
+		background = CinemaBackground(xr, prefs.cinemaBackground, CinemaBackground.sceneDir(this), prefs).apply {
 			onAmbientChanged = { on -> viewModel.session.ambientLight = on }
 		}
 		CinemaNative.setCurve(xr, prefs.cinemaCurve)
@@ -240,6 +233,8 @@ class CinemaActivity : AppCompatActivity()
 			}
 			background?.tick()
 			checkRoomCapture()
+			// el ancho real de la pantalla (cambia con el fondo y el tamaño) para el 3D simulado
+			background?.geometry()?.get(0)?.takeIf { it > 0f }?.let { if(::viewModel.isInitialized) viewModel.session.screenWidthM = it }
 			val now = SystemClock.elapsedRealtime()
 			if(::viewModel.isInitialized) viewModel.session.displayHz = CinemaNative.refreshRate(xr)
 			if(now - lastHudDraw >= 500) { lastHudDraw = now; drawHud() }
@@ -378,15 +373,8 @@ class CinemaActivity : AppCompatActivity()
 		return out.take(5)
 	}
 
-	private fun screenRadius() = SIZES[sizeIndex] / Math.toRadians(DISTANCE_DEG[distanceIndex].toDouble()).toFloat()
-
-	private fun applyScreen()
-	{
-		val w = SIZES[sizeIndex]
-		// Pantalla curva centrada en el usuario: ángulo = ancho / radio
-		CinemaNative.setScreen(xr, w, screenRadius())
-		if(::viewModel.isInitialized) viewModel.session.screenWidthM = w
-	}
+	/** Pantalla sin entorno; el tamaño y la distancia elegidos (y los entornos) se aplican sobre ella. */
+	private fun applyScreen() = CinemaNative.setScreen(xr, CinemaBackground.BASE_WIDTH, CinemaBackground.BASE_DISTANCE)
 
 	// ---------------------------------------------------------------- mandos Touch como DualSense
 	//   gatillos → L2/R2 · agarres → L1/R1 · A B X Y → ✕ ○ □ △ · sticks y sus clics → sticks, L3/R3
@@ -481,7 +469,8 @@ class CinemaActivity : AppCompatActivity()
 	}
 
 	// ---------------------------------------------------------------- mando: atajos con Create
-	//   ↑ fluidez · ↓ contador · → color · ← sombras · △ nitidez · ✕ limpieza · L1/R1 tamaño · L2/R2 distancia · L3 fondo
+	//   ↑ fluidez · ↓ contador · → color · ← sombras · △ nitidez · ✕ limpieza · L1/R1 tamaño · L2/R2 distancia · L3 menú «Cine»
+	//   R3 tamaño y distancia como vienen en el fondo
 	private var createHeld = false
 	private var comboUsed = false
 	private var createDownEvent: KeyEvent? = null
@@ -551,18 +540,16 @@ class CinemaActivity : AppCompatActivity()
 		viewModel.session.sharpLevel = l; prefs.sharpLevel = l
 		showMessage("Nitidez: " + arrayOf("no", "media", "alta")[l])
 	}
-	private fun resize(delta: Int) = combo {
-		sizeIndex = (sizeIndex + delta).coerceIn(0, SIZES.size - 1)
-		prefs.cinemaSize = sizeIndex
-		applyScreen()
-		showMessage("Pantalla: %.1f m de ancho".format(SIZES[sizeIndex]))
-	}
-	private fun moveScreen(delta: Int) = combo {
-		distanceIndex = (distanceIndex + delta).coerceIn(0, DISTANCE_DEG.size - 1)
-		prefs.cinemaDistance = distanceIndex
-		applyScreen()
-		showMessage("Distancia: %s · %.1f m (%.0f°)".format(DISTANCE_NAMES[distanceIndex], screenRadius(), DISTANCE_DEG[distanceIndex]))
-	}
+	private fun resize(delta: Int) = combo { background?.resize(delta); announceScreen() }
+	private fun moveScreen(delta: Int) = combo { background?.move(delta); announceScreen() }
+	private fun resetScreen() = combo { background?.resetAdjust(); announceScreen() }
+	/** El ancho y la distancia reales los calcula el hilo de OpenXR en el siguiente fotograma */
+	private fun announceScreen() = handler.postDelayed({
+		val bg = background ?: return@postDelayed
+		val g = bg.geometry()
+		showMessage("Pantalla: %.1f m de ancho a %.1f m (tamaño %d %% · distancia %d %%)".format(g[0], g[1],
+			(bg.scale * 100f).roundToInt(), (bg.push * 100f).roundToInt()))
+	}, 60)
 
 	override fun dispatchKeyEvent(event: KeyEvent): Boolean
 	{
@@ -612,6 +599,7 @@ class CinemaActivity : AppCompatActivity()
 				KeyEvent.KEYCODE_BUTTON_L2 -> { { moveScreen(-1) } }
 				KeyEvent.KEYCODE_BUTTON_R2 -> { { moveScreen(+1) } }
 				KeyEvent.KEYCODE_BUTTON_THUMBL -> ::openMenu
+				KeyEvent.KEYCODE_BUTTON_THUMBR -> ::resetScreen
 				else -> null
 			}
 			if(action != null)
@@ -621,6 +609,14 @@ class CinemaActivity : AppCompatActivity()
 			}
 		}
 		return viewModel.input.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+	}
+
+	/** El click del panel táctil del DualSense llega como pulsación de ratón */
+	override fun dispatchTouchEvent(event: MotionEvent): Boolean
+	{
+		if(::viewModel.isInitialized && menu?.open != true && viewModel.input.onPointerEvent(event))
+			return true
+		return super.dispatchTouchEvent(event)
 	}
 
 	override fun onGenericMotionEvent(event: MotionEvent): Boolean

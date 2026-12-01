@@ -21,67 +21,45 @@
         <item>1</item>
         <item>2</item>
     </string-array>
-    <!-- Mismo orden que CinemaBackground.STYLES -->
+    <!-- Mismo orden que CinemaBackground.NAMES / KEYS. Los entornos 3D necesitan su .qpenv en las gafas. -->
     <string-array name="quest_cinema_background_names">
         <item>Negro</item>
         <item>Tu sala (passthrough)</item>
         <item>Tu sala en penumbra</item>
-        <item>Sala de cine</item>
-        <item>Espacio</item>
-        <item>Atardecer</item>
-        <item>Neón tropical</item>
-        <item>Luz ambiente del juego</item>
-        <item>Auditorio (entorno 3D)</item>
-        <item>Sala de ordenadores (entorno 3D)</item>
-        <item>Cine oscuro (entorno 3D)</item>
-        <item>Primera clase (entorno 3D)</item>
-        <item>Sala gaming (entorno 3D)</item>
-        <item>Cine en casa (entorno 3D)</item>
-        <item>Sala de proyección (entorno 3D)</item>
-        <item>Apartamento de día (entorno 3D)</item>
-        <item>Apartamento al atardecer (entorno 3D)</item>
-        <item>Apartamento de noche (entorno 3D)</item>
-        <item>Cine privado (entorno 3D)</item>
-        <item>Río (entorno 3D)</item>
-        <item>Terraza (entorno 3D)</item>
-        <item>Cielo estrellado (entorno 3D)</item>
-        <item>Nebulosa púrpura (entorno 3D)</item>
+        <item>Auditorio</item>
+        <item>Sala de ordenadores</item>
+        <item>Cine oscuro</item>
+        <item>Primera clase</item>
+        <item>Sala gaming</item>
+        <item>Cine en casa</item>
+        <item>Sala de proyección</item>
+        <item>Apartamento de día</item>
+        <item>Apartamento al atardecer</item>
+        <item>Apartamento de noche</item>
+        <item>Cine privado</item>
+        <item>Río</item>
+        <item>Terraza</item>
+        <item>Cielo estrellado</item>
+        <item>Nebulosa púrpura</item>
     </string-array>
     <string-array name="quest_cinema_background_values" translatable="false">
-        <item>0</item>
-        <item>1</item>
-        <item>2</item>
-        <item>3</item>
-        <item>4</item>
-        <item>5</item>
-        <item>6</item>
-        <item>7</item>
-        <item>8</item>
-        <item>9</item>
-        <item>10</item>
-        <item>11</item>
-        <item>12</item>
-        <item>13</item>
-        <item>14</item>
-        <item>15</item>
-        <item>16</item>
-        <item>17</item>
-        <item>18</item>
-        <item>19</item>
-        <item>20</item>
-        <item>21</item>
-        <item>22</item>
-    </string-array>
-    <string-array name="quest_cinema_distance_names">
-        <item>Cerca: ocupa 77°, 1:1 (la más nítida)</item>
-        <item>Media: ocupa 66°</item>
-        <item>Lejos: ocupa 56°</item>
-        <item>Muy lejos: ocupa 46°</item>
-    </string-array>
-    <string-array name="quest_cinema_distance_values" translatable="false">
-        <item>0</item>
-        <item>1</item>
-        <item>2</item>
-        <item>3</item>
+        <item>black</item>
+        <item>room</item>
+        <item>room_dim</item>
+        <item>Auditorium</item>
+        <item>ComputerRoom</item>
+        <item>DarkCinema</item>
+        <item>FirstClass</item>
+        <item>GamingRoom</item>
+        <item>HomeCinema</item>
+        <item>HomeTheater</item>
+        <item>ModernApartmentDay</item>
+        <item>ModernApartmentEvening</item>
+        <item>ModernApartmentNight</item>
+        <item>PersonalTheater</item>
+        <item>Riverbed</item>
+        <item>Terrace</item>
+        <item>SpaceSky</item>
+        <item>PurpleNebula</item>
     </string-array>
 </resources>

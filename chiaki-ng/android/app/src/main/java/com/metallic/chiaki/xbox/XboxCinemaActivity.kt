@@ -15,11 +15,6 @@ import com.metallic.chiaki.cinema.CinemaNative
 
 class XboxCinemaActivity : XboxStreamActivity()
 {
-	companion object
-	{
-		private val SIZES = floatArrayOf(3.2f, 4.0f, 4.6f, 5.6f, 7.0f)
-	}
-
 	private var xr = 0L
 	private var background: com.metallic.chiaki.cinema.CinemaBackground? = null
 	private var ambient = false
@@ -27,7 +22,6 @@ class XboxCinemaActivity : XboxStreamActivity()
 	private var attached = false
 	private var hud: Surface? = null
 	private var hudMode = 0          // 0 solo Hz · 1 estadísticas · 2 oculto
-	private var sizeIndex = 2
 	private var message: String? = null
 	private var messageUntil = 0L
 	private var lastHudDraw = 0L
@@ -36,10 +30,9 @@ class XboxCinemaActivity : XboxStreamActivity()
 	{
 		setContentView(View(this).apply { setBackgroundColor(Color.BLACK) })
 		hudMode = prefs.cinemaHudMode.coerceIn(0, 2)
-		sizeIndex = prefs.cinemaSize.coerceIn(0, SIZES.size - 1)
 		xr = CinemaNative.create(this, com.metallic.chiaki.cinema.CinemaActivity.CINEMA_W * 2, com.metallic.chiaki.cinema.CinemaActivity.CINEMA_H, true)
 		background = com.metallic.chiaki.cinema.CinemaBackground(xr, prefs.cinemaBackground,
-			com.metallic.chiaki.cinema.CinemaBackground.sceneDir(this)).apply {
+			com.metallic.chiaki.cinema.CinemaBackground.sceneDir(this), prefs).apply {
 			onAmbientChanged = { on -> ambient = on; if(hasSession) session.interpolator?.ambientEnabled = on }
 		}
 		CinemaNative.setCurve(xr, prefs.cinemaCurve)
@@ -56,6 +49,9 @@ class XboxCinemaActivity : XboxStreamActivity()
 	override fun extraCombos(): Map<Int, () -> Unit> = mapOf(
 		KeyEvent.KEYCODE_BUTTON_L1 to { resize(-1) },
 		KeyEvent.KEYCODE_BUTTON_R1 to { resize(+1) },
+		KeyEvent.KEYCODE_BUTTON_L2 to { moveScreen(-1) },
+		KeyEvent.KEYCODE_BUTTON_R2 to { moveScreen(+1) },
+		KeyEvent.KEYCODE_BUTTON_THUMBR to { background?.resetAdjust(); announceScreen() },
 		KeyEvent.KEYCODE_BUTTON_THUMBL to { nextBackground() },
 	)
 
@@ -80,19 +76,20 @@ class XboxCinemaActivity : XboxStreamActivity()
 		return super.dispatchGenericMotionEvent(event)
 	}
 
-	private fun applyScreen()
-	{
-		val w = SIZES[sizeIndex]
-		CinemaNative.setScreen(xr, w, w * 0.74f)
-	}
+	/** Pantalla sin entorno; el tamaño y la distancia elegidos (y los entornos) se aplican sobre ella. */
+	private fun applyScreen() = CinemaNative.setScreen(xr, com.metallic.chiaki.cinema.CinemaBackground.BASE_WIDTH,
+		com.metallic.chiaki.cinema.CinemaBackground.BASE_DISTANCE)
 
-	private fun resize(delta: Int)
-	{
-		sizeIndex = (sizeIndex + delta).coerceIn(0, SIZES.size - 1)
-		prefs.cinemaSize = sizeIndex
-		applyScreen()
-		notify("Pantalla: %.1f m de ancho".format(SIZES[sizeIndex]))
-	}
+	private fun resize(delta: Int) { background?.resize(delta); announceScreen() }
+	private fun moveScreen(delta: Int) { background?.move(delta); announceScreen() }
+
+	/** El ancho y la distancia reales los calcula el hilo de OpenXR en el siguiente fotograma */
+	private fun announceScreen() = handler.postDelayed({
+		val bg = background ?: return@postDelayed
+		val g = bg.geometry()
+		notify("Pantalla: %.1f m de ancho a %.1f m (tamaño %d %% · distancia %d %%)".format(g[0], g[1],
+			Math.round(bg.scale * 100f), Math.round(bg.push * 100f)))
+	}, 60)
 
 	private val tick = object : Runnable
 	{
