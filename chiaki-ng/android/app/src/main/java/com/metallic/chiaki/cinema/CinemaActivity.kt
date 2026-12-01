@@ -81,7 +81,7 @@ class CinemaActivity : AppCompatActivity()
 				// --ei bg N: probar un fondo (ver CinemaBackground); --ei bg_next_ms M: pasar al siguiente cada M ms
 				if(intent.hasExtra("bg"))
 				{
-					val bg = CinemaBackground(xr, intent.getIntExtra("bg", 0))
+					val bg = CinemaBackground(xr, intent.getIntExtra("bg", 0), CinemaBackground.sceneDir(this))
 					background = bg
 					val curve = intent.getIntExtra("curve", 0)
 					CinemaNative.setCurve(xr, curve)
@@ -133,7 +133,7 @@ class CinemaActivity : AppCompatActivity()
 		// Pantalla de cine a la resolución nativa del vídeo (1:1 en la vista), con nitidez CAS y el filtro de enfoque de Meta
 		// Lado a lado: una mitad por ojo (con el 3D apagado, las dos mitades son iguales)
 		xr = CinemaNative.create(this, CINEMA_W * 2, CINEMA_H, true)
-		background = CinemaBackground(xr, prefs.cinemaBackground).apply {
+		background = CinemaBackground(xr, prefs.cinemaBackground, CinemaBackground.sceneDir(this)).apply {
 			onAmbientChanged = { on -> viewModel.session.ambientLight = on }
 		}
 		CinemaNative.setCurve(xr, prefs.cinemaCurve)
@@ -235,7 +235,7 @@ class CinemaActivity : AppCompatActivity()
 						attached = true
 					}
 					hud = CinemaNative.hudSurface(xr)
-					background?.let { it.onReady(); if(it.unavailable) showMessage("Fondo «${CinemaBackground.NAMES[it.style]}» no disponible en estas gafas", 4000) }
+					background?.let { it.onReady(); if(it.unavailable) showMessage(if(it.isMissing(it.style)) "Entorno «${CinemaBackground.NAMES[it.style]}» sin instalar: falta su .qpenv" else "Fondo «${CinemaBackground.NAMES[it.style]}» no disponible en estas gafas", 4000) }
 				}
 			}
 			background?.tick()

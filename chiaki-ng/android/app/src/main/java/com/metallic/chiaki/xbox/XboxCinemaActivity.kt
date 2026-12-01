@@ -38,7 +38,8 @@ class XboxCinemaActivity : XboxStreamActivity()
 		hudMode = prefs.cinemaHudMode.coerceIn(0, 2)
 		sizeIndex = prefs.cinemaSize.coerceIn(0, SIZES.size - 1)
 		xr = CinemaNative.create(this, com.metallic.chiaki.cinema.CinemaActivity.CINEMA_W * 2, com.metallic.chiaki.cinema.CinemaActivity.CINEMA_H, true)
-		background = com.metallic.chiaki.cinema.CinemaBackground(xr, prefs.cinemaBackground).apply {
+		background = com.metallic.chiaki.cinema.CinemaBackground(xr, prefs.cinemaBackground,
+			com.metallic.chiaki.cinema.CinemaBackground.sceneDir(this)).apply {
 			onAmbientChanged = { on -> ambient = on; if(hasSession) session.interpolator?.ambientEnabled = on }
 		}
 		CinemaNative.setCurve(xr, prefs.cinemaCurve)

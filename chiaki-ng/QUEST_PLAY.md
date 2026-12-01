@@ -57,10 +57,30 @@ En la pantalla de inicio elige **PlayStation 5** o **Xbox**.
 |---|---|---|
 | Modo cine | Activado | Pantalla curva en VR a 120 Hz. Desactivado: ventana 2D |
 | Forma de la pantalla (modo cine) | Curva | Curva, curva suave (la mitad de curvatura) o plana. Ocupan el mismo ángulo de visión; la plana es una capa rectangular del sistema |
-| Fondo (modo cine) | Negro | Lo que se ve alrededor de la pantalla: negro, tu sala (passthrough, normal o en penumbra), sala de cine, espacio, atardecer, neón tropical o luz ambiente (las paredes toman el color de la imagen del juego). Los entornos 360° los pinta `cinema/CinemaBackground.kt` y van en una capa equirectangular a distancia infinita, debajo de la pantalla |
+| Fondo (modo cine) | Negro | Lo que se ve alrededor de la pantalla: negro, tu sala (passthrough, normal o en penumbra), sala de cine, espacio, atardecer, neón tropical o luz ambiente (las paredes toman el color de la imagen del juego). Los entornos 360° los pinta `cinema/CinemaBackground.kt` y van en una capa equirectangular a distancia infinita, debajo de la pantalla. También los 15 entornos 3D de abajo, si están instalados |
 | Fluidez 60 fps (experimental) | Desactivado | Interpolación de fotogramas para juegos a 30 fps |
 | Contador | Desactivado | Fotogramas, Hz y latencia |
 | PIN de inicio de sesión | — | 4 dígitos. Se envía solo si la PS5 lo pide |
+
+### Entornos 3D
+
+Se pueden usar entornos 3D como fondo del modo cine: auditorio, sala de ordenadores, cine oscuro, primera clase, sala gaming, cine en casa, sala de proyección, apartamento (día, atardecer y noche), cine privado, río, terraza, cielo estrellado y nebulosa púrpura. **No vienen en la APK**: cada uno los genera desde su propio archivo `.obb` de entornos (~1,4 GB en total):
+
+Abre Quest Play una vez antes de copiarlos: la app crea la carpeta. Si la crea `adb`, queda del usuario `shell` con permisos 770 y la app no puede leerla; en ese caso bórrala con `adb shell rm -rf` y vuelve a abrir la app.
+
+```powershell
+pip install lz4
+python scripts\quest-environments.py C:\ruta\a\enviroments.obb entornos
+adb push entornos\. /sdcard/Android/data/app.questplay/files/environments/
+```
+
+Los que falten salen como «(sin instalar)» en el menú «Cine». Cómo funcionan:
+
+- `scripts/quest-environments.py` lee el `.obb` (motor Xenko 3.2), coloca la sala con el espectador en el origen y deja las texturas en ASTC 4×4, que la GPU de las Quest lee sin descomprimir. Formato `.qpenv` descrito en el propio script.
+- `cpp/cinema-scene.c` lee el paquete en otro hilo y sube una textura por fotograma (sin tirones); se pinta en la misma capa 3D que la sala de cine (`cinema-room.c`). Al elegir otro fondo se libera la memoria.
+- La pantalla del juego se coloca según la sala: en los **cines** (auditorio, cine oscuro, cine en casa, sala de proyección, cine privado, terraza) va encima de su pantalla, con su tamaño, altura y curva (la forma y el tamaño de Ajustes no cuentan). Donde hay un **monitor o una tele** delante (apartamentos, sala gaming, sala de ordenadores, primera clase) va en su sitio y a su distancia, pero con el ángulo de visión elegido en Ajustes. En el río y los cielos, como esté en Ajustes.
+- Las texturas de «luz de pantalla» de algunas salas (sala de proyección, sala gaming, terraza, primera clase) se tiñen con el color de la imagen del juego; las teles y monitores de la sala brillan con ese color.
+- No se usan los vídeos de fondo que trae el `.obb` (apartamentos, primera clase, terraza): se ve la sala fija.
 
 ### Atajos con el mando
 
@@ -137,7 +157,7 @@ Cambios respecto a chiaki-ng para que compile en Windows y funcione en las Quest
 - OpenSSL viene del paquete precompilado de Google `com.android.ndk.thirdparty:openssl` (opción CMake `CHIAKI_ANDROID_PREFAB_OPENSSL`), en vez de compilarlo con perl/make.
 - `lib/protobuf/pregenerated/`: el código nanopb ya generado, así que no hace falta `protoc`.
 - `third-party/libdatachannel/` para el WebRTC de Xbox.
-- Código nuevo: `home/` (inicio PS5/Xbox), `cinema/` y `cpp/cinema-xr.c` (modo cine), `xbox/` y `cpp/xbox-rtc.cpp` (Xbox), `session/FrameInterpolator.kt` (fluidez y procesado de imagen), `session/ConsoleWaker.kt`, `common/VeyraImport.kt`, `psn/` y `cpp/psn-remote.c` (emparejado por PSN).
+- Código nuevo: `home/` (inicio PS5/Xbox), `cinema/` y `cpp/cinema-xr.c` (modo cine), `cpp/cinema-scene.c` y `scripts/quest-environments.py` (entornos 3D), `xbox/` y `cpp/xbox-rtc.cpp` (Xbox), `session/FrameInterpolator.kt` (fluidez y procesado de imagen), `session/ConsoleWaker.kt`, `common/VeyraImport.kt`, `psn/` y `cpp/psn-remote.c` (emparejado por PSN).
 - Compilar con el **JDK 17** (`$env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot'`). El JBR 25 de Android Studio hace fallar a *prefab* («A restricted method in java.lang.System has been called») cada vez que CMake se reconfigura.
 - Prueba del 3D sin consola: `adb shell am start -S -n app.questplay/com.metallic.chiaki.home.HomeActivity --ei stereo_test 2` deja la salida lado a lado en `files/stereo_test/`.
 - Cambios en `lib/src/ctrl.c` y `lib/src/session.c` para manejar «¿Quién usa la PS5?» (ver la tabla de arriba).

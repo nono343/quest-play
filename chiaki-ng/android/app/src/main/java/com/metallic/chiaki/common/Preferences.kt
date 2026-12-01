@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import androidx.annotation.StringRes
 import androidx.preference.PreferenceManager
 import com.metallic.chiaki.R
+import com.metallic.chiaki.cinema.CinemaBackground
 import com.metallic.chiaki.lib.Codec
 import com.metallic.chiaki.lib.ConnectVideoProfile
 import com.metallic.chiaki.lib.VideoFPSPreset
@@ -98,8 +99,8 @@ class Preferences(context: Context)
 		set(value) { sharedPreferences.edit().putString("quest_cinema_curve", value.coerceIn(0, 2).toString()).apply() }
 	/** Fondo del modo cine (ver CinemaBackground.STYLES). Texto para la lista de Ajustes. */
 	var cinemaBackground
-		get() = sharedPreferences.getString("quest_cinema_background", "0")?.toIntOrNull()?.coerceIn(0, 7) ?: 0
-		set(value) { sharedPreferences.edit().putString("quest_cinema_background", value.coerceIn(0, 7).toString()).apply() }
+		get() = sharedPreferences.getString("quest_cinema_background", "0")?.toIntOrNull()?.coerceIn(0, CinemaBackground.COUNT - 1) ?: 0
+		set(value) { sharedPreferences.edit().putString("quest_cinema_background", value.coerceIn(0, CinemaBackground.COUNT - 1).toString()).apply() }
 	var debandLevel
 		get() = sharedPreferences.getInt("quest_deband_level", 1)
 		set(value) { sharedPreferences.edit().putInt("quest_deband_level", value).apply() }

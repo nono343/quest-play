@@ -33,9 +33,12 @@ object CinemaNative
 	const val BG_PASSTHROUGH = 1
 	const val BG_ENVIRONMENT = 2
 	const val BG_ROOM3D = 3
+	/** Entorno 3D de un paquete .qpenv (ver [setScene]) */
+	const val BG_SCENE = 4
 	const val SUPPORT_PASSTHROUGH = 1
 	const val SUPPORT_ENVIRONMENT = 2
 	const val SUPPORT_ROOM3D = 4
+	const val SUPPORT_SCENE = 8
 	/** Color de la imagen (sRGB 0..1; izquierda, centro, derecha: 9 valores) que ilumina la sala 3D. */
 	@JvmStatic external fun setScreenLight(ptr: Long, rgb: FloatArray)
 	/** Depuración: guardar lo que ve el ojo izquierdo en la sala 3D (RGBA crudo con cabecera «ancho alto\n»). */
@@ -44,6 +47,8 @@ object CinemaNative
 	@JvmStatic external fun environmentSurface(ptr: Long): Surface?
 	/** Bits SUPPORT_*; válido cuando el estado es READY. */
 	@JvmStatic external fun backgroundSupport(ptr: Long): Int
+	/** Paquete .qpenv (scripts/quest-environments.py) que se muestra con el fondo BG_SCENE; null = ninguno. */
+	@JvmStatic external fun setScene(ptr: Long, path: String?)
 	/** @param opacity solo para el passthrough: 1 = la sala tal cual, menos = más oscura */
 	@JvmStatic external fun setBackground(ptr: Long, kind: Int, opacity: Float)
 	@JvmStatic external fun destroy(ptr: Long)

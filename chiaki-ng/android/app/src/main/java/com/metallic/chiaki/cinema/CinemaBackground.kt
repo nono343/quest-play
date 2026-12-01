@@ -4,8 +4,13 @@
 // swapchain equirectangular de cinema-xr.c (2:1: el ancho es la vuelta completa, el alto de suelo a techo;
 // el centro de la imagen queda detrás de la pantalla). Los entornos fijos se pintan una vez; la «luz
 // ambiente» se repinta unas 10 veces por segundo con el color de la imagen del juego (AmbientLight).
+//
+// Entornos 3D: paquetes .qpenv que cada usuario genera desde su archivo .obb de entornos con
+// scripts/quest-environments.py y copia a Android/data/app.questplay/files/environments/ (no van en la APK).
+// Los pinta cinema-scene.c; aquí solo se elige el archivo y se le pasa el color de la imagen del juego.
 package com.metallic.chiaki.cinema
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -22,9 +27,10 @@ import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
+import java.io.File
 import kotlin.random.Random
 
-class CinemaBackground(private val xr: Long, style: Int)
+class CinemaBackground(private val xr: Long, style: Int, private val sceneDir: File? = null)
 {
 	companion object
 	{
@@ -36,9 +42,24 @@ class CinemaBackground(private val xr: Long, style: Int)
 		const val SUNSET = 5
 		const val NEON = 6
 		const val AMBIENT = 7
+		/** Primer entorno 3D; los siguientes van en el orden de [SCENE_FILES] */
+		const val FIRST_SCENE = 8
+		/** Paquetes .qpenv de los entornos 3D (sin la extensión) */
+		val SCENE_FILES = arrayOf("Auditorium", "ComputerRoom", "DarkCinema", "FirstClass", "GamingRoom", "HomeCinema",
+			"HomeTheater", "ModernApartmentDay", "ModernApartmentEvening", "ModernApartmentNight", "PersonalTheater",
+			"Riverbed", "Terrace", "SpaceSky", "PurpleNebula")
 		/** Mismo orden que quest_cinema_background_names en quest_arrays.xml */
-		val NAMES = arrayOf("negro", "tu sala", "tu sala en penumbra", "sala de cine", "espacio", "atardecer", "neón tropical", "luz ambiente del juego")
+		val NAMES = arrayOf("negro", "tu sala", "tu sala en penumbra", "sala de cine", "espacio", "atardecer", "neón tropical", "luz ambiente del juego",
+			"auditorio", "sala de ordenadores", "cine oscuro", "primera clase", "sala gaming", "cine en casa", "sala de proyección",
+			"apartamento de día", "apartamento al atardecer", "apartamento de noche", "cine privado", "río", "terraza",
+			"cielo estrellado", "nebulosa púrpura")
 		val COUNT = NAMES.size
+
+		/**
+		 * Carpeta de los paquetes .qpenv: Android/data/app.questplay/files/environments. La crea la app: si la crea
+		 * adb, queda del usuario «shell» con permisos 770 y la app no puede leerla.
+		 */
+		fun sceneDir(context: Context) = File(context.getExternalFilesDir(null), "environments").apply { mkdirs() }
 	}
 
 	var style = style.coerceIn(0, COUNT - 1); private set
@@ -49,16 +70,23 @@ class CinemaBackground(private val xr: Long, style: Int)
 	private var drawnStyle = -1
 	private var redrawAt = 0L
 
-	private fun supported(s: Int) = when(s)
+	private fun isScene(s: Int) = s >= FIRST_SCENE
+	private fun sceneFile(s: Int) = sceneDir?.let { File(it, SCENE_FILES[s - FIRST_SCENE] + ".qpenv") }
+
+	/** Entorno 3D cuyo paquete no está copiado en las gafas */
+	fun isMissing(s: Int) = isScene(s) && sceneFile(s)?.isFile != true
+
+	private fun supported(s: Int) = when
 	{
-		BLACK -> true
-		ROOM, ROOM_DIM -> support and CinemaNative.SUPPORT_PASSTHROUGH != 0
-		THEATER -> support and CinemaNative.SUPPORT_ROOM3D != 0
+		s == BLACK -> true
+		s == ROOM || s == ROOM_DIM -> support and CinemaNative.SUPPORT_PASSTHROUGH != 0
+		s == THEATER -> support and CinemaNative.SUPPORT_ROOM3D != 0
+		isScene(s) -> support and CinemaNative.SUPPORT_SCENE != 0 && !isMissing(s)
 		else -> support and CinemaNative.SUPPORT_ENVIRONMENT != 0
 	}
 
-	/** Se puede mostrar en estas gafas (antes de que la sesión esté lista se da todo por bueno). */
-	fun isSupported(s: Int) = !ready || supported(s)
+	/** Se puede mostrar en estas gafas (antes de que la sesión esté lista se da todo por bueno, salvo los paquetes que faltan). */
+	fun isSupported(s: Int) = if(!ready) !isMissing(s) else supported(s)
 
 	/** Elige un fondo concreto y lo muestra ya. */
 	fun select(s: Int)
@@ -85,7 +113,7 @@ class CinemaBackground(private val xr: Long, style: Int)
 		for(i in 0 until COUNT)
 		{
 			s = (s + 1) % COUNT
-			if(!ready || supported(s)) break
+			if(isSupported(s)) break
 		}
 		style = s
 		apply()
@@ -97,9 +125,16 @@ class CinemaBackground(private val xr: Long, style: Int)
 
 	private fun apply()
 	{
-		onAmbientChanged?.invoke(style == AMBIENT || style == THEATER)
+		onAmbientChanged?.invoke(style == AMBIENT || style == THEATER || isScene(style))
 		if(!ready) return
 		if(!supported(style)) { CinemaNative.setBackground(xr, CinemaNative.BG_BLACK, 1f); return }
+		if(isScene(style))
+		{
+			ambAt = 0L
+			CinemaNative.setScene(xr, sceneFile(style)!!.path)
+			CinemaNative.setBackground(xr, CinemaNative.BG_SCENE, 1f)
+			return
+		}
 		when(style)
 		{
 			BLACK -> CinemaNative.setBackground(xr, CinemaNative.BG_BLACK, 1f)
@@ -120,8 +155,8 @@ class CinemaBackground(private val xr: Long, style: Int)
 	{
 		if(!ready || style < THEATER || !supported(style)) return
 		val now = SystemClock.elapsedRealtime()
-		// Sala 3D: la pinta cinema-room.c; aquí solo se le pasa el color de la imagen (~20 veces/s)
-		if(style == THEATER)
+		// Sala 3D y entornos 3D: los pinta el código nativo; aquí solo se le pasa el color de la imagen (~20 veces/s)
+		if(style == THEATER || isScene(style))
 		{
 			updateAmbient(0.25f)
 			CinemaNative.setScreenLight(xr, amb)
@@ -349,7 +384,7 @@ class CinemaBackground(private val xr: Long, style: Int)
 		ambAt = now
 		val k = 1f - exp(-dt / tau)
 		val fresh = AmbientLight.updatedAt != 0L && now - AmbientLight.updatedAt < 2000
-		val idle = if(style == THEATER) 0xFF8C8073.toInt() else 0xFF303038.toInt()
+		val idle = if(style == THEATER || isScene(style)) 0xFF8C8073.toInt() else 0xFF303038.toInt()
 		val src = if(fresh) intArrayOf(AmbientLight.left, AmbientLight.center, AmbientLight.right) else intArrayOf(idle, idle, idle)
 		for(i in 0..2)
 		{

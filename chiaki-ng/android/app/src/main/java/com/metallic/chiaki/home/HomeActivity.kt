@@ -74,6 +74,7 @@ class HomeActivity : AppCompatActivity() {
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		prefs = Preferences(this)
+		com.metallic.chiaki.cinema.CinemaBackground.sceneDir(this)   // crea la carpeta de los entornos 3D (debe ser de la app)
 		xbox = XboxAccount(applicationContext)
 		loadBrands()
 		setContentView(buildUi())

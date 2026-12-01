@@ -8,16 +8,22 @@
 #
 # Los paquetes NO van dentro de la APK: son del usuario (~1 GB) y cada uno los genera desde su propio .obb.
 #
+# Espacio de la sala: metros, como el espacio LOCAL de OpenXR: el espectador en el origen, a la altura de los ojos
+# (es el asiento que eligió el autor del entorno), mirando hacia -Z.
+#
 # Formato .qpenv (little endian):
-#   "QPE1", u32 versión (1), u32 tipo (0 = sala con malla, 1 = cielo cubemap), f32 ancho y alto de la pantalla (m),
+#   "QPE1", u32 versión (1), u32 tipo (0 = sala con malla, 1 = cielo cubemap),
+#   u32 pantalla: 0 = la sala no tiene (la del juego, como esté en Ajustes); 1 = pantalla de cine: la del juego
+#       va encima, con su tamaño; 2 = monitor o tele: la del juego va en su sitio pero con el tamaño de Ajustes,
+#   f32 pantalla de la sala (ya delante del espectador): ancho, alto, altura del centro, distancia al centro,
+#       radio de la curva (0 = plana),
 #   u32 nº de texturas, u32 nº de mallas
 #   mallas:   i32 textura base, i32 textura de luz de pantalla (-1 = ninguna), u32 modo (0 opaco, 1 recorte por alfa,
-#             2 mezcla alfa, 3 aditivo), u32 nº de vértices, u32 nº de índices, f32 [x y z u v] * vértices, u32 índices
-#   texturas: u32 ancho, alto, caras (1 o 6), niveles; u64 bytes; bloques ASTC 4x4 sRGB (cara a cara, cada una con
-#             todos sus niveles, del mayor al menor)
-# Espacio de la sala: metros, la pantalla del entorno centrada en el origen y mirando hacia +Z (hacia el usuario).
+#             2 mezcla alfa, 3 aditivo, 4 pantalla del entorno: brilla con el color del juego),
+#             u32 nº de vértices, u32 nº de índices, f32 [x y z u v] * vértices, u32 índices
+#   texturas: u32 ancho, alto, caras (1 o 6), niveles, sRGB (0/1); u64 bytes; bloques ASTC 4x4 (cara a cara, cada una
+#             con todos sus niveles, del mayor al menor)
 
-import io
 import math
 import os
 import struct
@@ -43,7 +49,8 @@ SCENES = {   # nombre del paquete: modelo del entorno
 }
 SKIES = {'SpaceSky': 'Environments/SpaceSky', 'PurpleNebula': 'Environments/PurpleNebula'}
 
-ASTC_4x4 = 1131          # PixelFormat de estas texturas en el .obb
+ASTC_4x4 = {1130: 0, 1131: 1}   # PixelFormat de las texturas del .obb → sRGB
+CINEMA_SCREEN_MIN_W = 2.0        # una pantalla del entorno más ancha que esto es «de cine»
 FORMAT_SIZE = {2: 16, 6: 12, 16: 8, 28: 4, 10: 8, 34: 4, 87: 4, 11: 8, 13: 8, 24: 4}
 
 
@@ -128,12 +135,12 @@ def chunk(d):
 
 
 def texture(b, url):
-	"""(ancho, alto, caras, niveles, bloques ASTC)"""
+	"""(ancho, alto, caras, niveles, sRGB, bloques ASTC)"""
 	d = b.get(url)
 	i = d.find(b'TKTX', 0, 400)
 	dim, w, h, depth, faces, levels, fmt, size = struct.unpack_from('<8I', d, i + 4)
-	if fmt != ASTC_4x4: raise ValueError(f'{url}: formato {fmt} no admitido')
-	return w, h, faces, levels, d[i + 36:i + 36 + size]
+	if fmt not in ASTC_4x4: raise ValueError(f'{url}: formato {fmt} no admitido')
+	return w, h, faces, levels, ASTC_4x4[fmt], d[i + 36:i + 36 + size]
 
 
 def buffer(b, url):
@@ -193,25 +200,40 @@ def meshes(b, url):
 	return out
 
 
-def screen_frame(ms):
-	"""La pantalla más grande del entorno: (centro, giro para que mire a +Z, ancho, alto)."""
-	best = None
+def room_screen(ms):
+	"""La pantalla de la sala que el espectador tiene delante (o la más grande si ninguna lo está):
+	(tipo, giro, desplazamiento x, ancho, alto, altura, distancia, radio) o None."""
+	found = []
 	for name, _, pos, _, nrm, _ in ms:
 		if not name.lower().startswith('screen'): continue
-		nx = sum(n[0] for n in nrm); nz = sum(n[2] for n in nrm)
-		yaw = math.atan2(nx, nz)
+		yaw = math.atan2(sum(n[0] for n in nrm), sum(n[2] for n in nrm))
 		c, s = math.cos(-yaw), math.sin(-yaw)
 		rot = [(x * c + z * s, y, -x * s + z * c) for x, y, z in pos]
-		lo = [min(v[i] for v in rot) for i in range(3)]; hi = [max(v[i] for v in rot) for i in range(3)]
-		w, h = hi[0] - lo[0], hi[1] - lo[1]
-		if best is None or w * h > best[2] * best[3]:
-			best = (((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2]), yaw, w, h)
-	return best
+		xs = [v[0] for v in rot]; ys = [v[1] for v in rot]
+		w, h = max(xs) - min(xs), max(ys) - min(ys)
+		cx = (max(xs) + min(xs)) / 2
+		mid = [v[2] for v in rot if abs(v[0] - cx) < 0.15 * w]
+		edge = [v[2] for v in rot if abs(v[0] - cx) > 0.4 * w]
+		zc = sum(mid) / len(mid) if mid else sum(v[2] for v in rot) / len(rot)
+		ze = sum(edge) / len(edge) if edge else zc
+		sag = ze - zc
+		radius = (w * w / 4 + sag * sag) / (2 * sag) if sag > 0.01 * w else 0.0
+		off = abs(math.atan2(cx, -zc))   # cuánto hay que girar la cabeza para verla
+		found.append((off, w * h, (yaw, cx, w, h, (max(ys) + min(ys)) / 2, -zc, radius)))
+	if not found: return None
+	ahead = [f for f in found if f[0] < math.radians(30)]
+	best = min(ahead, key=lambda f: f[0]) if ahead else max(found, key=lambda f: f[1])
+	yaw, cx, w, h, cy, dist, radius = best[2]
+	return (1 if w >= CINEMA_SCREEN_MIN_W else 2), yaw, cx, w, h, cy, dist, radius
 
 
 def pack_scene(b, url, out):
 	ms = meshes(b, url)
-	(cx, cy, cz), yaw, sw, sh = screen_frame(ms)
+	screen = room_screen(ms)
+	if screen:   # girar la sala para que su pantalla quede justo delante
+		kind, yaw, cx, sw, sh, sy, sdist, sradius = screen
+	else:
+		kind = 0; yaw = cx = sw = sh = sy = sdist = sradius = 0.0
 	c, s = math.cos(-yaw), math.sin(-yaw)
 	textures = []; tex_index = {}
 	def tex(u):
@@ -219,39 +241,48 @@ def pack_scene(b, url, out):
 		return tex_index[u]
 	draws = []
 	for name, material, pos, uv, _, ind in ms:
-		if name.lower().startswith('screen') or not material: continue
-		tx = material_textures(b, material)
-		if not tx: continue
-		t0 = tex(tx[0]); t1 = tex(tx[1]) if len(tx) > 1 else -1
+		is_screen = name.lower().startswith('screen')
+		tx = material_textures(b, material) if material and not is_screen else []
+		if not tx and not is_screen: continue
+		pts = [(x * c + z * s - cx, y, -x * s + z * c) for x, y, z in pos]
 		verts = bytearray()
-		for (x, y, z), (u, v) in zip(pos, uv):
-			verts += struct.pack('<5f', x * c + z * s - cx, y - cy, -x * s + z * c - cz, u, v)
-		draws.append((t0, t1, mode_for(tx[0]), len(pos), verts, ind, name))
-	# opacos primero, luego recortes, transparentes y aditivos
+		for (x, y, z), (u, v) in zip(pts, uv):
+			verts += struct.pack('<5f', x, y, z, u, v)
+		if is_screen:
+			draws.append((-1, -1, 4, len(pos), verts, ind, name))
+			continue
+		t0 = tex(tx[0]); t1 = tex(tx[1]) if len(tx) > 1 else -1
+		mode = mode_for(tx[0])
+		draws.append((t0, t1, mode, len(pos), verts, ind, name))
+	# opacos primero, luego recortes, transparentes, aditivos y las pantallas del entorno
 	draws.sort(key=lambda d: d[2])
 	with open(out, 'wb') as f:
-		f.write(b'QPE1' + struct.pack('<IIffII', 1, 0, sw, sh, len(textures), len(draws)))
+		f.write(b'QPE1' + struct.pack('<III5fII', 1, 0, kind, sw, sh, sy, sdist, sradius, len(textures), len(draws)))
 		for t0, t1, mode, nv, verts, ind, _ in draws:
 			f.write(struct.pack('<iiIII', t0, t1, mode, nv, len(ind)))
 			f.write(verts); f.write(struct.pack('<%dI' % len(ind), *ind))
 		for u in textures: write_texture(f, texture(b, u))
-	print(f'  pantalla {sw:.2f} x {sh:.2f} m, giro {math.degrees(yaw):.0f}°, {len(draws)} mallas, {len(textures)} texturas')
+	if screen:
+		print(f'  {"pantalla de cine" if kind == 1 else "monitor o tele"} de {sw:.2f} x {sh:.2f} m a {sdist:.2f} m '
+			f'({math.degrees(2 * math.atan(sw / 2 / sdist)):.0f}°), centro a {sy:+.2f} m, '
+			f'{"plana" if not sradius else f"radio {sradius:.1f} m"}, giro {math.degrees(yaw):.0f}°')
+	print(f'  {len(draws)} mallas, {len(textures)} texturas')
 	for t0, t1, mode, nv, _, ind, name in draws:
 		print(f'    {name}: {nv} vértices, {len(ind) // 3} triángulos, textura {t0}{f" + luz {t1}" if t1 >= 0 else ""}, modo {mode}')
 
 
 def write_texture(f, t):
-	w, h, faces, levels, data = t
-	f.write(struct.pack('<IIIIQ', w, h, faces, levels, len(data)))
+	w, h, faces, levels, srgb, data = t
+	f.write(struct.pack('<IIIIIQ', w, h, faces, levels, srgb, len(data)))
 	f.write(data)
 
 
 def pack_sky(b, url, out):
 	t = texture(b, url)
 	with open(out, 'wb') as f:
-		f.write(b'QPE1' + struct.pack('<IIffII', 1, 1, 0.0, 0.0, 1, 0))
+		f.write(b'QPE1' + struct.pack('<III5fII', 1, 1, 0, 0, 0, 0, 0, 0, 1, 0))
 		write_texture(f, t)
-	print(f'  cubemap {t[0]}x{t[1]}, {t[2]} caras')
+	print(f'  cubemap {t[0]}x{t[1]}, {t[2]} caras, sRGB {t[4]}')
 
 
 def main():

@@ -493,10 +493,14 @@ static float to_linear(float v) { v = v < 0 ? 0 : (v > 1 ? 1 : v); return powf(v
 
 // ---------------------------------------------------------------- dibujo
 int room_render(CinemaRoom *r, XrSpace space, XrTime time, const float light[9], float width, float radius, float cz, float height,
-	const char *capture_path, XrCompositionLayerProjection *layer)
+	Scene *scene, const char *capture_path, XrCompositionLayerProjection *layer)
 {
-	if(fabsf(width - r->built_w) > 0.001f || fabsf(radius - r->built_r) > 0.001f || fabsf(cz - r->built_cz) > 0.001f
-		|| fabsf(height - r->built_h) > 0.001f)
+	// Entorno: se sube a la GPU poco a poco; mientras, la capa sale negra
+	const int scene_ready = scene && scene_prepare(scene) == 1;
+	float scene_light[9];
+	for(int i = 0; i < 9; i++) scene_light[i] = to_linear(light[i]);
+	if(!scene && (fabsf(width - r->built_w) > 0.001f || fabsf(radius - r->built_r) > 0.001f || fabsf(cz - r->built_cz) > 0.001f
+		|| fabsf(height - r->built_h) > 0.001f))
 	{
 		Mesh m = { 0 };
 		build(r, &m, width, radius, cz, height);
@@ -575,12 +579,21 @@ int room_render(CinemaRoom *r, XrSpace space, XrTime time, const float light[9],
 		glClearColor(0, 0, 0, 1);
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 		float proj[16], view[16], vp[16];
-		mat_proj(proj, views[e].fov, 0.05f, 100.0f);
+		mat_proj(proj, views[e].fov, 0.05f, scene ? 8000.0f : 100.0f);   // Riverbed tiene montañas a 3,7 km
 		mat_view(view, views[e].pose);
 		mat_mul(vp, proj, view);
-		glUniformMatrix4fv(r->u_vp, 1, GL_FALSE, vp);
-		glUniform3f(r->u_cam, views[e].pose.position.x, views[e].pose.position.y, views[e].pose.position.z);
-		glDrawArrays(GL_TRIANGLES, 0, r->n_verts);
+		if(scene)
+		{
+			if(scene_ready) scene_draw(scene, proj, view, scene_light, r->srgb);
+		}
+		else
+		{
+			glUseProgram(r->prog);
+			glBindVertexArray(r->vao);
+			glUniformMatrix4fv(r->u_vp, 1, GL_FALSE, vp);
+			glUniform3f(r->u_cam, views[e].pose.position.x, views[e].pose.position.y, views[e].pose.position.z);
+			glDrawArrays(GL_TRIANGLES, 0, r->n_verts);
+		}
 
 		if(e == 0 && capture_path)
 		{

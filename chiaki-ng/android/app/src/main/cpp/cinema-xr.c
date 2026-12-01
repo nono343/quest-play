@@ -34,8 +34,9 @@
 #define ENV_W 2048
 #define ENV_H 1024
 
-// Lo que hay detrás de la pantalla: negro, tu sala (passthrough) o un entorno 360°
-enum { BG_BLACK = 0, BG_PASSTHROUGH = 1, BG_ENVIRONMENT = 2, BG_ROOM3D = 3 };
+// Lo que hay detrás de la pantalla: negro, tu sala (passthrough), un entorno 360°, la sala de cine generada
+// o un entorno 3D de un paquete .qpenv (cinema-scene.c)
+enum { BG_BLACK = 0, BG_PASSTHROUGH = 1, BG_ENVIRONMENT = 2, BG_ROOM3D = 3, BG_SCENE = 4 };
 
 // Forma de la pantalla
 enum { CURVE_FULL = 0, CURVE_SOFT = 1, CURVE_FLAT = 2 };
@@ -126,6 +127,11 @@ typedef struct
 	volatile float light[9];       // color de la imagen (izq., centro, der.) para iluminar la sala
 	pthread_mutex_t capture_lock;
 	char *room_capture;            // ruta pedida desde Kotlin para guardar una vista (depuración)
+
+	// Entorno 3D (BG_SCENE): Kotlin pide un paquete y el hilo de render lo abre (y cierra el anterior)
+	char *scene_path;              // protegido por capture_lock
+	int scene_gen, scene_loaded_gen;
+	Scene *scene;
 } Cinema;
 
 static int ok(XrResult r, const char *what)
@@ -725,8 +731,46 @@ static void render_frame(Cinema *c)
 
 	const int eye_w = c->sbs ? c->video_w / 2 : c->video_w;
 	const float aspect = (float)eye_w / (float)c->video_h;
-	const float radius = c->radius_m;
-	const float width = c->width_m;
+	float radius = c->radius_m;
+	float width = c->width_m;
+
+	// Entorno 3D: abrir el paquete pedido (y cerrar el anterior) aquí, que es donde está el contexto GL
+	if(c->bg_kind == BG_SCENE)
+	{
+		pthread_mutex_lock(&c->capture_lock);
+		const int gen = c->scene_gen;
+		char *path = gen != c->scene_loaded_gen && c->scene_path ? strdup(c->scene_path) : NULL;
+		pthread_mutex_unlock(&c->capture_lock);
+		if(gen != c->scene_loaded_gen)
+		{
+			scene_destroy(c->scene);
+			c->scene = path ? scene_open(path) : NULL;
+			c->scene_loaded_gen = gen;
+			free(path);
+		}
+	}
+	else if(c->scene)
+	{
+		scene_destroy(c->scene);   // libera la memoria de la GPU (cientos de MB)
+		c->scene = NULL;
+		c->scene_loaded_gen = -1;
+	}
+	// Dónde va la pantalla en el entorno: encima de su pantalla de cine, o en el sitio de su monitor con el
+	// ángulo de visión elegido en Ajustes
+	const SceneScreen *ss = c->scene ? scene_screen(c->scene) : NULL;
+	float cy = 0.0f;
+	if(ss && ss->kind == SCENE_SCREEN_ANCHOR)
+	{
+		width = width / radius * ss->distance;
+		radius = ss->distance;
+		cy = ss->center_y;
+	}
+	else if(ss && ss->kind == SCENE_SCREEN_CINEMA)
+	{
+		width = fminf(ss->width, ss->height * aspect);
+		radius = ss->distance;
+		cy = ss->center_y;
+	}
 	const float height = width / aspect;
 
 	// Pantalla curva centrada a la altura de los ojos, delante (eje -Z del espacio LOCAL)
@@ -741,7 +785,7 @@ static void render_frame(Cinema *c)
 	// Forma de la pantalla. «radius» es la distancia de la pantalla curva (el ancho ocupa width/radius rad).
 	//   curva: cilindro centrado en el usuario · suave: cilindro del doble de radio con el eje detrás de él
 	//   plana: rectángulo a la distancia en que ocupa el mismo ángulo. rc/cz describen la superficie para la sala 3D.
-	const int curve = c->curve;
+	int curve = c->curve;
 	float rc, cz, dist;
 	if(curve == CURVE_FLAT)
 	{
@@ -761,7 +805,16 @@ static void render_frame(Cinema *c)
 		rc = radius;
 		cz = 0.0f;
 	}
+	if(ss && ss->kind == SCENE_SCREEN_CINEMA)
+	{
+		// la forma de la pantalla de la sala, no la de Ajustes
+		dist = ss->distance;
+		if(ss->radius > 0.0f) { curve = CURVE_FULL; rc = ss->radius; }
+		else { curve = CURVE_FLAT; rc = 2000.0f; }
+		cz = rc - dist;
+	}
 	cyl.pose.orientation.w = 1.0f;
+	cyl.pose.position.y = cy;
 	cyl.pose.position.z = cz;
 	cyl.radius = rc;
 	cyl.centralAngle = width / rc;
@@ -779,6 +832,7 @@ static void render_frame(Cinema *c)
 	flat.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
 	flat.subImage = cyl.subImage;
 	flat.pose.orientation.w = 1.0f;
+	flat.pose.position.y = cy;
 	flat.pose.position.z = -dist;
 	flat.size.width = width;
 	flat.size.height = height;
@@ -804,7 +858,7 @@ static void render_frame(Cinema *c)
 	quad.size.height = hud_h;
 	quad.pose.position.x = -r * sinf(a);
 	quad.pose.position.z = cz - r * cosf(a);
-	quad.pose.position.y = height / 2.0f - hud_h / 2.0f - height * 0.03f;
+	quad.pose.position.y = cy + height / 2.0f - hud_h / 2.0f - height * 0.03f;
 	quad.pose.orientation.y = sinf(a / 2.0f);
 	quad.pose.orientation.w = cosf(a / 2.0f);
 
@@ -839,7 +893,7 @@ static void render_frame(Cinema *c)
 	// Sala 3D: se pinta aquí mismo, para los dos ojos, en una capa de proyección
 	XrCompositionLayerProjection room_layer;
 	int room_ok = 0;
-	if(fs.shouldRender && c->bg_kind == BG_ROOM3D && !c->room_failed)
+	if(fs.shouldRender && (c->bg_kind == BG_ROOM3D || (c->bg_kind == BG_SCENE && c->scene)) && !c->room_failed)
 	{
 		if(!c->room)
 		{
@@ -854,7 +908,8 @@ static void render_frame(Cinema *c)
 			char *cap = c->room_capture;
 			c->room_capture = NULL;
 			pthread_mutex_unlock(&c->capture_lock);
-			room_ok = room_render(c->room, c->space, fs.predictedDisplayTime, light, width, rc, cz, height, cap, &room_layer);
+			room_ok = room_render(c->room, c->space, fs.predictedDisplayTime, light, width, rc, cz, height,
+				c->bg_kind == BG_SCENE ? c->scene : NULL, cap, &room_layer);
 			free(cap);
 		}
 	}
@@ -911,6 +966,8 @@ static void cleanup(Cinema *c, JNIEnv *env)
 	if(c->video_sc) xrDestroySwapchain(c->video_sc);
 	if(c->hud_sc) xrDestroySwapchain(c->hud_sc);
 	if(c->env_sc) xrDestroySwapchain(c->env_sc);
+	scene_destroy(c->scene);
+	c->scene = NULL;
 	room_destroy(c->room);
 	c->room = NULL;
 	if(c->pt_layer) c->ptl_destroy(c->pt_layer);
@@ -1079,12 +1136,13 @@ JNIEXPORT jobject JNICALL CINEMA_FCN(environmentSurface)(JNIEnv *env, jobject ob
 	return (c && c->state == ST_READY) ? c->env_surface : NULL;
 }
 
-/** Fondos posibles en estas gafas: bit 0 = passthrough, bit 1 = entorno 360°. Válido con el estado READY. */
+/** Fondos posibles en estas gafas: bit 0 = passthrough, bit 1 = entorno 360°, bit 2 = sala 3D, bit 3 = entornos 3D.
+ *  Válido con el estado READY. */
 JNIEXPORT jint JNICALL CINEMA_FCN(backgroundSupport)(JNIEnv *env, jobject obj, jlong ptr)
 {
 	Cinema *c = (Cinema *)(intptr_t)ptr;
 	if(!c || c->state != ST_READY) return 0;
-	return (c->has_passthrough && !c->pt_failed ? 1 : 0) | (c->env_sc != XR_NULL_HANDLE ? 2 : 0) | (c->room_failed ? 0 : 4);
+	return (c->has_passthrough && !c->pt_failed ? 1 : 0) | (c->env_sc != XR_NULL_HANDLE ? 2 : 0) | (c->room_failed ? 0 : 4 | 8);
 }
 
 /** Color de la imagen (sRGB 0..1: izquierda, centro, derecha) con el que la pantalla ilumina la sala 3D. */
@@ -1110,6 +1168,23 @@ JNIEXPORT void JNICALL CINEMA_FCN(captureRoom)(JNIEnv *env, jobject obj, jlong p
 	(*env)->ReleaseStringUTFChars(env, path, p);
 }
 
+/** Paquete .qpenv para el fondo BG_SCENE (null = ninguno). Se abre en el hilo de render al elegir ese fondo. */
+JNIEXPORT void JNICALL CINEMA_FCN(setScene)(JNIEnv *env, jobject obj, jlong ptr, jstring path)
+{
+	Cinema *c = (Cinema *)(intptr_t)ptr;
+	if(!c) return;
+	const char *p = path ? (*env)->GetStringUTFChars(env, path, NULL) : NULL;
+	pthread_mutex_lock(&c->capture_lock);
+	if(!(p && c->scene_path && !strcmp(p, c->scene_path)) && !(!p && !c->scene_path))
+	{
+		free(c->scene_path);
+		c->scene_path = p ? strdup(p) : NULL;
+		c->scene_gen++;
+	}
+	pthread_mutex_unlock(&c->capture_lock);
+	if(p) (*env)->ReleaseStringUTFChars(env, path, p);
+}
+
 JNIEXPORT void JNICALL CINEMA_FCN(setBackground)(JNIEnv *env, jobject obj, jlong ptr, jint kind, jfloat opacity)
 {
 	Cinema *c = (Cinema *)(intptr_t)ptr;
@@ -1128,6 +1203,7 @@ JNIEXPORT void JNICALL CINEMA_FCN(destroy)(JNIEnv *env, jobject obj, jlong ptr)
 	if(c->hud_surface) (*env)->DeleteGlobalRef(env, c->hud_surface);
 	if(c->env_surface) (*env)->DeleteGlobalRef(env, c->env_surface);
 	free(c->room_capture);
+	free(c->scene_path);
 	pthread_mutex_destroy(&c->capture_lock);
 	(*env)->DeleteGlobalRef(env, c->activity);
 	free(c);

@@ -20,7 +20,12 @@ class BackgroundMenu(
 	private val onCurve: (Int) -> Unit,
 	private val onClose: (saved: Boolean) -> Unit)
 {
-	companion object { private val SCREEN_ROW = CinemaBackground.COUNT }
+	companion object
+	{
+		private val SCREEN_ROW = CinemaBackground.COUNT
+		/** Filas de fondos que caben en el panel de 1024x512 */
+		private const val VISIBLE_ROWS = 9
+	}
 
 	var open = false; private set
 	/** Forma de la pantalla elegida (0 curva, 1 suave, 2 plana) */
@@ -141,24 +146,38 @@ class BackgroundMenu(
 	private val offPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(255, 110, 110, 120); textSize = 31f }
 	private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(255, 190, 190, 200); textSize = 24f }
 
+	/** Primera fila de fondos a la vista (la lista no cabe entera en el panel) */
+	private var first = 0
+
 	/** Dibuja el menú arriba a la izquierda (el lienzo ya viene invertido para OpenXR). */
 	fun draw(c: Canvas)
 	{
 		val rowH = 40f
 		val w = 640f
 		val top = 60f
-		val h = top + CinemaBackground.COUNT * rowH + 10f + rowH + 46f
+		val visible = minOf(VISIBLE_ROWS, CinemaBackground.COUNT)
+		// mover la ventana lo justo para que se vea la fila elegida
+		if(sel != SCREEN_ROW)
+		{
+			if(sel < first) first = sel
+			if(sel >= first + visible) first = sel - visible + 1
+		}
+		first = first.coerceIn(0, CinemaBackground.COUNT - visible)
+		val h = top + visible * rowH + 10f + rowH + 46f
 		c.drawRoundRect(RectF(0f, 0f, w, h), 26f, 26f, boxPaint)
 		c.drawText("Cine · fondo", 30f, 44f, titlePaint)
+		if(first > 0) c.drawText("▲", w - 56f, 44f, hintPaint)
 		var y = top
-		for(i in 0 until CinemaBackground.COUNT)
+		for(i in first until first + visible)
 		{
 			val name = CinemaBackground.NAMES[i].replaceFirstChar { it.uppercase() }
 			val ok = bg.isSupported(i)
 			if(i == sel) c.drawRoundRect(RectF(16f, y + 2f, w - 16f, y + rowH - 2f), 12f, 12f, selPaint)
-			c.drawText(if(ok) name else "$name (no disponible)", 34f, y + 29f, if(ok) itemPaint else offPaint)
+			val label = when { ok -> name; bg.isMissing(i) -> "$name (sin instalar)"; else -> "$name (no disponible)" }
+			c.drawText(label, 34f, y + 29f, if(ok) itemPaint else offPaint)
 			y += rowH
 		}
+		if(first + visible < CinemaBackground.COUNT) c.drawText("▼", w - 56f, y - 8f, hintPaint)
 		c.drawLine(24f, y + 5f, w - 24f, y + 5f, linePaint)
 		y += 10f
 		if(sel == SCREEN_ROW) c.drawRoundRect(RectF(16f, y + 2f, w - 16f, y + rowH - 2f), 12f, 12f, selPaint)
