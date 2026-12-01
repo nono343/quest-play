@@ -58,7 +58,8 @@ typedef struct
 	XrSession session;
 	XrSpace space;
 	XrSwapchain video_sc, hud_sc;
-	int running, exit_requested, has_refresh_ext, has_layer_settings;
+	int running, exit_requested, has_refresh_ext, has_layer_settings, has_perf_ext;
+	XrPerfSettingsLevelEXT perf_cpu, perf_gpu; // últimos niveles aplicados (0 = ninguno aún)
 	float wanted_refresh;          // la frecuencia que pedimos (p. ej. 120)
 	int refresh_attempts, frame_count;
 
@@ -70,6 +71,7 @@ typedef struct
 	PFN_xrEnumerateDisplayRefreshRatesFB enum_rates;
 	PFN_xrRequestDisplayRefreshRateFB request_rate;
 	PFN_xrGetDisplayRefreshRateFB get_rate;
+	PFN_xrPerfSettingsSetPerformanceLevelEXT set_perf_level;
 
 	// 3D: la swapchain lleva las dos vistas lado a lado (izquierda | derecha) y cada ojo ve su mitad
 	int sbs;
@@ -123,6 +125,31 @@ static int ok(XrResult r, const char *what)
 	return 1;
 }
 
+/**
+ * Niveles de reloj (XR_EXT_performance_settings). Recibir y decodificar el vídeo carga la CPU
+ * (red + hilos de chiaki) y componer a >90 Hz carga la GPU, así que se piden niveles altos
+ * sostenidos y BOOST de GPU a 120 Hz. Solo se llama si cambian los niveles.
+ */
+static void apply_perf_levels(Cinema *c)
+{
+	if(!c->has_perf_ext || !c->set_perf_level || c->session == XR_NULL_HANDLE)
+		return;
+	float hz = c->refresh > 0.0f ? c->refresh : c->wanted_refresh;
+	XrPerfSettingsLevelEXT cpu = XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
+	XrPerfSettingsLevelEXT gpu = hz > 90.5f ? XR_PERF_SETTINGS_LEVEL_BOOST_EXT : XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
+	if(cpu == c->perf_cpu && gpu == c->perf_gpu)
+		return;
+	XrResult rc = c->set_perf_level(c->session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, cpu);
+	XrResult rg = c->set_perf_level(c->session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, gpu);
+	LOGI("niveles de rendimiento CPU %d (resultado %d) · GPU %d (resultado %d) a %.1f Hz",
+		(int)cpu, (int)rc, (int)gpu, (int)rg, hz);
+	if(XR_SUCCEEDED(rc) && XR_SUCCEEDED(rg))
+	{
+		c->perf_cpu = cpu;
+		c->perf_gpu = gpu;
+	}
+}
+
 static void request_best_refresh(Cinema *c)
 {
 	if(!c->has_refresh_ext || !c->enum_rates || !c->request_rate)
@@ -152,6 +179,7 @@ static void request_best_refresh(Cinema *c)
 	float cur = 0.0f;
 	if(c->get_rate && XR_SUCCEEDED(c->get_rate(c->session, &cur)))
 		c->refresh = cur;
+	apply_perf_levels(c);
 }
 
 static int has_extension(XrExtensionProperties *props, uint32_t n, const char *name)
@@ -218,6 +246,10 @@ static int xr_init(Cinema *c, JNIEnv *env)
 	c->has_layer_settings = has_extension(props, n_ext, XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
 	if(c->has_layer_settings)
 		exts[n++] = XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME;
+	// Niveles de reloj CPU/GPU (para sostener 120 Hz)
+	c->has_perf_ext = has_extension(props, n_ext, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+	if(c->has_perf_ext)
+		exts[n++] = XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME;
 	// Fondos: entorno 360° y passthrough (opcionales)
 	c->has_equirect = has_extension(props, n_ext, XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME);
 	if(c->has_equirect)
@@ -297,6 +329,8 @@ static int xr_init(Cinema *c, JNIEnv *env)
 		xrGetInstanceProcAddr(c->instance, "xrRequestDisplayRefreshRateFB", (PFN_xrVoidFunction *)&c->request_rate);
 		xrGetInstanceProcAddr(c->instance, "xrGetDisplayRefreshRateFB", (PFN_xrVoidFunction *)&c->get_rate);
 	}
+	if(c->has_perf_ext)
+		xrGetInstanceProcAddr(c->instance, "xrPerfSettingsSetPerformanceLevelEXT", (PFN_xrVoidFunction *)&c->set_perf_level);
 	if(c->has_passthrough)
 	{
 		xrGetInstanceProcAddr(c->instance, "xrCreatePassthroughFB", (PFN_xrVoidFunction *)&c->pt_create);
@@ -580,6 +614,7 @@ static void poll_events(Cinema *c, JNIEnv *env)
 				case XR_SESSION_STATE_STOPPING:
 					xrEndSession(c->session);
 					c->running = 0;
+					c->perf_cpu = c->perf_gpu = 0; // al volver se aplican de nuevo
 					break;
 				case XR_SESSION_STATE_EXITING:
 				case XR_SESSION_STATE_LOSS_PENDING:
@@ -594,6 +629,14 @@ static void poll_events(Cinema *c, JNIEnv *env)
 			const XrEventDataDisplayRefreshRateChangedFB *r = (const XrEventDataDisplayRefreshRateChangedFB *)&ev;
 			c->refresh = r->toDisplayRefreshRate;
 			LOGI("frecuencia de pantalla: %.1f Hz", r->toDisplayRefreshRate);
+			apply_perf_levels(c);
+		}
+		else if(ev.type == XR_TYPE_EVENT_DATA_PERF_SETTINGS_EXT)
+		{
+			// Aviso del sistema: CPU/GPU cerca del límite (térmico o de carga)
+			const XrEventDataPerfSettingsEXT *p = (const XrEventDataPerfSettingsEXT *)&ev;
+			LOGI("aviso de rendimiento: dominio %d subdominio %d nivel %d -> %d",
+				(int)p->domain, (int)p->subDomain, (int)p->fromLevel, (int)p->toLevel);
 		}
 		ev.type = XR_TYPE_EVENT_DATA_BUFFER;
 		ev.next = NULL;
