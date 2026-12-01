@@ -32,3 +32,6 @@ Thumbs.db
 
 # Video de ejemplo de libdatachannel (41 MB, no hace falta)
 chiaki-ng/third-party/libdatachannel/examples/streamer/samples/
+
+# Python
+__pycache__/
