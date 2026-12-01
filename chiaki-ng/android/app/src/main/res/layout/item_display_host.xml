@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quest Play: tarjeta de consola PlayStation (rediseño B+). El fondo con borde de foco/puntero se pone en código (QpStyle). -->
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="280dp"
+    android:layout_margin="12dp"
+    android:clickable="true"
+    android:focusable="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:padding="24dp"
+        android:duplicateParentState="false">
+
+        <ImageView
+            android:id="@+id/stateIndicatorImageView"
+            android:layout_width="220dp"
+            android:layout_height="match_parent"
+            android:scaleType="fitCenter"
+            android:adjustViewBounds="true"
+            tools:src="@drawable/home_ps5"
+            android:importantForAccessibility="no"/>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginStart="20dp"
+            android:orientation="vertical"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/statusTextView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:textSize="14sp"
+                android:textColor="#FFFFFFFF"
+                tools:text="En reposo"/>
+
+            <TextView
+                android:id="@+id/nameTextView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textSize="40sp"
+                android:textColor="#FFFFFFFF"
+                android:maxLines="2"
+                android:ellipsize="end"
+                tools:text="PS5 Salón"/>
+
+            <TextView
+                android:id="@+id/hostTextView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textSize="16sp"
+                android:textColor="#C8FFFFFF"
+                android:maxLines="1"
+                android:ellipsize="end"
+                tools:text="Dirección: 192.168.1.40"/>
+
+            <TextView
+                android:id="@+id/idTextView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="14sp"
+                android:textColor="#8CFFFFFF"
+                android:maxLines="1"
+                android:ellipsize="end"
+                tools:text="ID: C0FFEE1337 (registrada)"/>
+
+            <TextView
+                android:id="@+id/bottomInfoTextView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textSize="16sp"
+                android:textColor="#FF9CC4FF"
+                android:maxLines="2"
+                android:ellipsize="end"
+                tools:text="Jugando: Astro Bot"/>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Se conserva por compatibilidad con el adaptador de chiaki; el estado ahora va en statusTextView. -->
+    <FrameLayout
+        android:id="@+id/discoveredIndicatorLayout"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"/>
+
+    <ImageButton
+        android:id="@+id/menuButton"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="10dp"
+        android:src="@drawable/ic_overflow"
+        android:tint="#FFFFFFFF"
+        android:contentDescription="Más opciones"
+        android:background="@android:color/transparent"/>
+
+</FrameLayout>

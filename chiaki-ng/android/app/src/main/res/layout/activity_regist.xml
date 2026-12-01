@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quest Play: registrar consola (rediseño B+). Izquierda: foto y pasos para sacar el PIN. Derecha: formulario.
+     El fondo azul se pone en código (QpStyle). Los ids son los mismos que usa RegistActivity. -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootLayout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal">
+
+    <!-- Columna izquierda -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="0.9"
+        android:orientation="vertical"
+        android:paddingStart="48dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="40dp"
+        android:paddingBottom="32dp">
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/titleTextView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/title_regist"
+            android:fontFamily="@font/source_sans_3"
+            android:fontVariationSettings="'wght' 300"
+            android:textColor="#FFFFFFFF"
+            android:textSize="44sp"/>
+
+        <ImageView
+            android:id="@+id/iconImageView"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="12dp"
+            android:src="@drawable/home_ps5"
+            android:scaleType="fitCenter"
+            android:adjustViewBounds="true"
+            android:importantForAccessibility="no"/>
+
+        <!-- Cómo sacar el PIN en la consola -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="20dp"
+            android:background="@drawable/qp_row_bg">
+
+            <TextView
+                android:id="@+id/pinHelpBeforeTextView"
+                style="@style/QpLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/regist_pin_instructions_ps5_before"/>
+
+            <TextView
+                android:id="@+id/pinHelpNavigationTextView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="@font/source_sans_3"
+                android:fontVariationSettings="'wght' 600"
+                android:textColor="#FFFFFFFF"
+                android:textSize="20sp"
+                android:lineSpacingExtra="2dp"
+                android:text="@string/regist_pin_instructions_ps5_navigation"/>
+
+            <TextView
+                android:id="@+id/pinHelpAfterTextView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="@font/source_sans_3"
+                android:textColor="#B8FFFFFF"
+                android:textSize="16sp"
+                android:text="@string/regist_pin_instructions_after"/>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Columna derecha: formulario -->
+    <ScrollView
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1.1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="24dp"
+            android:paddingEnd="48dp"
+            android:paddingTop="48dp"
+            android:paddingBottom="40dp"
+            android:animateLayoutChanges="true">
+
+            <!-- Quest Play: emparejar por la cuenta PSN, sin Account ID ni PIN -->
+            <TextView
+                android:id="@+id/psnPairButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:padding="16dp"
+                android:textSize="19sp"
+                android:textColor="#000000"
+                android:focusable="true"
+                android:clickable="true"
+                android:text="Emparejar con mi cuenta PSN (sin PIN)"/>
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="28dp"
+                android:textColor="#B3FFFFFF"
+                android:textSize="14sp"
+                android:text="Recomendado. O registra con Account ID + PIN aquí debajo."/>
+
+            <TextView style="@style/QpLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Consola"/>
+            <RadioGroup
+                android:id="@+id/ps4VersionRadioGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+                <RadioButton android:id="@+id/ps5RadioButton" style="@style/QpPill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/regist_option_ps5" android:checked="true"/>
+                <RadioButton android:id="@+id/ps4VersionGE8RadioButton" style="@style/QpPill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/regist_option_ps4_ge_8"/>
+                <RadioButton android:id="@+id/ps4VersionGE7RadioButton" style="@style/QpPill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/regist_option_ps4_ge_7"/>
+                <RadioButton android:id="@+id/ps4VersionLT7RadioButton" style="@style/QpPill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/regist_option_ps4_lt_7"/>
+            </RadioGroup>
+
+            <TextView style="@style/QpLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="28dp" android:text="Dónde está"/>
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/hostTextInputLayout"
+                style="@style/QpTextInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:hint="@string/hint_regist_host"
+                app:startIconDrawable="@drawable/ic_host">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/hostEditText"
+                    style="@style/QpTextInput.Edit"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="textNoSuggestions|textVisiblePassword"
+                    android:maxLines="1"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.checkbox.MaterialCheckBox
+                android:id="@+id/broadcastCheckBox"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="@font/source_sans_3"
+                android:textSize="17sp"
+                android:textColor="#E6FFFFFF"
+                app:buttonTint="#FFFFFFFF"
+                android:text="@string/regist_broadcast"/>
+
+            <TextView style="@style/QpLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:text="Tu cuenta de PSN"/>
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/psnIdTextInputLayout"
+                style="@style/QpTextInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:hint="@string/hint_regist_psn_account_id"
+                app:startIconDrawable="@drawable/ic_psn_id">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/psnIdEditText"
+                    style="@style/QpTextInput.Edit"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="textNoSuggestions|textVisiblePassword"
+                    android:maxLines="1"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <LinearLayout
+                android:id="@+id/psnAccountIdHelpGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/psnAccountIdHelpTextView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/source_sans_3"
+                    android:textColor="#B8FFFFFF"
+                    android:textSize="15sp"
+                    android:text="@string/regist_psn_account_id_help"/>
+                <TextView
+                    android:id="@+id/psnAccountIdHelpURLTextView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/source_sans_3"
+                    android:textColor="#FF9CC4FF"
+                    android:textColorLink="#FF9CC4FF"
+                    android:textSize="16sp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:text="@string/regist_psn_account_id_help_url"/>
+            </LinearLayout>
+
+            <TextView style="@style/QpLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:text="PIN de la consola"/>
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/pinTextInputLayout"
+                style="@style/QpTextInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:hint="@string/hint_regist_pin"
+                app:startIconDrawable="@drawable/ic_pin">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/pinEditText"
+                    style="@style/QpTextInput.Edit"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="28sp"
+                    android:letterSpacing="0.3"
+                    android:inputType="number"
+                    android:maxLength="8"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/registButton"
+                style="@style/QpPrimaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="32dp"
+                android:text="@string/action_regist"/>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

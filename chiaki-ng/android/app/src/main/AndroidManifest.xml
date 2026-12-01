@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Quest Play: app híbrida (ventanas 2D + modo cine VR) -->
+    <uses-feature android:name="android.hardware.vr.headtracking" android:required="false" android:version="1" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:isGame="true"
+        android:banner="@mipmap/atv_banner"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme"
+        tools:ignore="GoogleAppIndexingWarning">
+
+        <provider
+            android:authorities="${applicationId}.fileprovider"
+            android:name="androidx.core.content.FileProvider"
+            android:grantUriPermissions="true"
+            android:exported="false">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/filepaths"
+                />
+        </provider>
+
+        <!-- Meta Quest: dispositivos compatibles (app 2D en panel de Horizon OS) -->
+        <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s" />
+
+        <activity android:name=".home.HomeActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|navigation"
+            android:exported="true">
+            <layout android:defaultWidth="1280dp" android:defaultHeight="800dp" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".main.MainActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:exported="false">
+            <layout android:defaultWidth="1280dp" android:defaultHeight="800dp" />
+        </activity>
+
+        <activity
+            android:name=".stream.StreamActivity"
+            android:theme="@style/StreamTheme"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|navigation">
+            <layout android:defaultWidth="1920dp" android:defaultHeight="1080dp" />
+        </activity>
+
+        <!-- Quest Play: modo cine inmersivo (OpenXR). La categoría VR hace que se abra en modo inmersivo. -->
+        <activity
+            android:name="com.metallic.chiaki.cinema.CinemaActivity"
+            android:theme="@style/StreamTheme"
+            android:screenOrientation="landscape"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.questplay.cinema"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="false"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="com.oculus.intent.category.VR" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="com.metallic.chiaki.xbox.XboxCinemaActivity"
+            android:theme="@style/StreamTheme"
+            android:screenOrientation="landscape"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.questplay.xboxcinema"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="false"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="com.oculus.intent.category.VR" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="com.metallic.chiaki.xbox.XboxActivity"
+            android:theme="@style/AppTheme"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|navigation">
+            <layout android:defaultWidth="1280dp" android:defaultHeight="800dp" />
+        </activity>
+
+        <activity
+            android:name="com.metallic.chiaki.xbox.XboxStreamActivity"
+            android:theme="@style/StreamTheme"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|navigation">
+            <layout android:defaultWidth="1920dp" android:defaultHeight="1080dp" />
+        </activity>
+
+        <activity
+            android:name=".settings.SettingsActivity" />
+
+        <activity
+            android:name=".regist.RegistActivity"
+            android:theme="@style/MageTheme"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:windowSoftInputMode="adjustResize"/>
+
+        <activity
+            android:name=".psn.PsnPairActivity"
+            android:theme="@style/MageTheme"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|navigation"
+            android:windowSoftInputMode="adjustResize">
+            <layout android:defaultWidth="1280dp" android:defaultHeight="800dp" />
+        </activity>
+
+        <activity
+            android:name=".regist.RegistExecuteActivity"
+            android:theme="@style/MageTheme"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize" />
+
+        <activity
+            android:name=".manualconsole.EditManualConsoleActivity"
+            android:theme="@style/MageTheme"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize" />
+    </application>
+
+</manifest>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#0a2a63</color>
+    <color name="primary_dark">#021438</color>
+    <color name="accent">#5aa0ff</color>
+
+    <color name="stream_text">@android:color/white</color>
+    <color name="stream_background">@android:color/black</color>
+    <color name="stream_overlay_background">#77000000</color>
+
+    <color name="floating_action_button_speed_dial_background">#fafafa</color>
+    <color name="floating_action_button_speed_dial_tint">#021a45</color>
+
+    <color name="control_primary">#22ffffff</color>
+    <color name="control_pressed">#88ffffff</color>
+
+    <color name="item_delete_background">#B71C1C</color>
+</resources>

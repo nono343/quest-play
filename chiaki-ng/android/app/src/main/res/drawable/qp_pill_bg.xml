@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quest Play: opción en forma de píldora (elegida = blanca). Borde al apuntar o enfocar. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:state_hovered="true">
+        <shape><corners android:radius="99dp"/><solid android:color="#FFFFFFFF"/><stroke android:width="3dp" android:color="#FF5AA0FF"/></shape>
+    </item>
+    <item android:state_checked="true" android:state_focused="true">
+        <shape><corners android:radius="99dp"/><solid android:color="#FFFFFFFF"/><stroke android:width="3dp" android:color="#FF5AA0FF"/></shape>
+    </item>
+    <item android:state_checked="true">
+        <shape><corners android:radius="99dp"/><solid android:color="#FFFFFFFF"/></shape>
+    </item>
+    <item android:state_hovered="true">
+        <shape><corners android:radius="99dp"/><solid android:color="#40FFFFFF"/><stroke android:width="3dp" android:color="#FFFFFFFF"/></shape>
+    </item>
+    <item android:state_focused="true">
+        <shape><corners android:radius="99dp"/><solid android:color="#40FFFFFF"/><stroke android:width="3dp" android:color="#FFFFFFFF"/></shape>
+    </item>
+    <item>
+        <shape><corners android:radius="99dp"/><solid android:color="#22FFFFFF"/></shape>
+    </item>
+</selector>

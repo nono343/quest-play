@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veyra Quest · Visor</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">Veyra <span>Quest Stream</span> · Visor</a>
+  <span id="connState" class="pill">Conectando…</span>
+</header>
+<main>
+  <div id="insecure" class="warn" hidden>
+    WebXR necesita HTTPS. Abre la dirección <b>https://…:8443/player.html</b> que muestra el servidor
+    (o usa <code>adb reverse</code> y <code>http://localhost</code>).
+  </div>
+  <div class="stage">
+    <video id="v" playsinline autoplay muted></video>
+    <div id="wait" class="overlay">Esperando al emisor…<br><span class="hint">Abre «Emisor» en el PC y elige una fuente.</span></div>
+  </div>
+  <div class="bar">
+    <button id="btnVR" class="primary big" disabled>Entrar en VR · cine</button>
+    <button id="btnMR" class="primary big" disabled>Entrar en MR · passthrough</button>
+    <button id="btnAudio">Activar audio</button>
+    <button id="btnFull">Pantalla completa 2D</button>
+  </div>
+  <div id="stats" class="mono">–</div>
+
+  <div class="cards2" style="margin-top:16px">
+    <section class="card">
+      <h2>Pantalla virtual</h2>
+      <label>Ancho <output id="oWidth"></output><input type="range" id="width" min="0.8" max="20" step="0.1"></label>
+      <label>Distancia <output id="oDist"></output><input type="range" id="distance" min="0.8" max="20" step="0.1"></label>
+      <label>Curvatura <output id="oCurve"></output><input type="range" id="curve" min="0" max="1" step="0.01"></label>
+      <label>Altura <output id="oHeight"></output><input type="range" id="height" min="-2" max="2" step="0.05"></label>
+    </section>
+    <section class="card">
+      <h2>Imagen</h2>
+      <label>Formato 3D
+        <select id="stereo">
+          <option value="mono">2D</option>
+          <option value="sbs">3D lado a lado (SBS)</option>
+          <option value="tb">3D arriba/abajo (TB)</option>
+        </select></label>
+      <label class="check"><input type="checkbox" id="half"> 3D «half» (cada ojo comprimido a la mitad)</label>
+      <label class="check"><input type="checkbox" id="ambi"> Luz ambiente (el entorno VR toma el color del vídeo)</label>
+      <label>Nitidez XR (resolución de render)
+        <select id="scale"><option value="1">1.0 · ahorro</option><option value="1.2">1.2 · recomendado</option><option value="1.5">1.5 · máxima</option></select></label>
+    </section>
+    <section class="card">
+      <h2>Controles en VR</h2>
+      <p class="hint">
+        <b>Stick derecho ↑↓</b> tamaño · <b>←→</b> curvatura<br>
+        <b>Stick izquierdo ↑↓</b> distancia · <b>←→</b> altura<br>
+        <b>A</b> recentrar · <b>B</b> mostrar/ocultar estadísticas<br>
+        <b>X</b> cambiar 2D/SBS/TB · <b>Y</b> silenciar<br>
+        Con las manos: <b>doble pellizco</b> recentra.
+      </p>
+    </section>
+  </div>
+</main>
+<script type="module" src="player.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quest Play -->
+<resources>
+    <string-array name="quest_stereo_3d_names">
+        <item>Desactivado</item>
+        <item>Suave</item>
+        <item>Intenso</item>
+    </string-array>
+    <string-array name="quest_stereo_3d_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
+    <string-array name="quest_cinema_distance_names">
+        <item>Cerca: ocupa 77°, 1:1 (la más nítida)</item>
+        <item>Media: ocupa 66°</item>
+        <item>Lejos: ocupa 56°</item>
+        <item>Muy lejos: ocupa 46°</item>
+    </string-array>
+    <string-array name="quest_cinema_distance_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
+</resources>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quest Play: fila de ajustes. Borde blanco al apuntarla con el mando (hover) o enfocarla con la cruceta. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="18dp"/>
+            <solid android:color="#60FFFFFF"/>
+            <stroke android:width="3dp" android:color="#FFFFFFFF"/>
+        </shape>
+    </item>
+    <item android:state_hovered="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="18dp"/>
+            <solid android:color="#40FFFFFF"/>
+            <stroke android:width="3dp" android:color="#FFFFFFFF"/>
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="18dp"/>
+            <solid android:color="#40FFFFFF"/>
+            <stroke android:width="3dp" android:color="#FFFFFFFF"/>
+        </shape>
+    </item>
+    <item android:state_enabled="false">
+        <shape android:shape="rectangle">
+            <corners android:radius="18dp"/>
+            <solid android:color="#0FFFFFFF"/>
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="18dp"/>
+            <solid android:color="#1FFFFFFF"/>
+        </shape>
+    </item>
+</selector>

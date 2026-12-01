@@ -1,0 +1,152 @@
+// Quest Play – Xbox en el modo cine inmersivo (pantalla curva OpenXR), igual que la PS5.
+package com.metallic.chiaki.xbox
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.Surface
+import android.view.View
+import com.metallic.chiaki.cinema.CinemaNative
+
+class XboxCinemaActivity : XboxStreamActivity()
+{
+	companion object
+	{
+		private val SIZES = floatArrayOf(3.2f, 4.0f, 4.6f, 5.6f, 7.0f)
+	}
+
+	private var xr = 0L
+	private var attached = false
+	private var hud: Surface? = null
+	private var hudMode = 0          // 0 solo Hz · 1 estadísticas · 2 oculto
+	private var sizeIndex = 2
+	private var message: String? = null
+	private var messageUntil = 0L
+	private var lastHudDraw = 0L
+
+	override fun setupOutput()
+	{
+		setContentView(View(this).apply { setBackgroundColor(Color.BLACK) })
+		hudMode = prefs.cinemaHudMode.coerceIn(0, 2)
+		sizeIndex = prefs.cinemaSize.coerceIn(0, SIZES.size - 1)
+		xr = CinemaNative.create(this, com.metallic.chiaki.cinema.CinemaActivity.CINEMA_W * 2, com.metallic.chiaki.cinema.CinemaActivity.CINEMA_H, true)
+		applyScreen()
+		handler.post(tick)
+	}
+
+	override fun extraCombos(): Map<Int, () -> Unit> = mapOf(
+		KeyEvent.KEYCODE_BUTTON_L1 to { resize(-1) },
+		KeyEvent.KEYCODE_BUTTON_R1 to { resize(+1) },
+	)
+
+	private fun applyScreen()
+	{
+		val w = SIZES[sizeIndex]
+		CinemaNative.setScreen(xr, w, w * 0.74f)
+	}
+
+	private fun resize(delta: Int)
+	{
+		sizeIndex = (sizeIndex + delta).coerceIn(0, SIZES.size - 1)
+		prefs.cinemaSize = sizeIndex
+		applyScreen()
+		notify("Pantalla: %.1f m de ancho".format(SIZES[sizeIndex]))
+	}
+
+	private val tick = object : Runnable
+	{
+		override fun run()
+		{
+			when(CinemaNative.state(xr))
+			{
+				CinemaNative.ERROR -> { onSessionEnded("El modo cine no está disponible"); return }
+				CinemaNative.ENDED -> { finish(); return }
+				CinemaNative.READY -> if(!attached)
+				{
+					CinemaNative.videoSurface(xr)?.let { s ->
+						session.attachOutput(s, com.metallic.chiaki.cinema.CinemaActivity.CINEMA_W * 2, com.metallic.chiaki.cinema.CinemaActivity.CINEMA_H, flipY = true, sbs = true)
+						attached = true
+					}
+					hud = CinemaNative.hudSurface(xr)
+				}
+			}
+			val now = SystemClock.elapsedRealtime()
+			if(now - lastHudDraw >= 500) { lastHudDraw = now; drawHud() }
+			handler.postDelayed(this, 50)
+		}
+	}
+
+	override fun showStatus(text: String) { if(text.isNotEmpty()) notify(text) }
+
+	override fun notify(text: String)
+	{
+		message = text
+		messageUntil = SystemClock.elapsedRealtime() + 2500
+		lastHudDraw = 0
+	}
+
+	override fun toggleStats()
+	{
+		hudMode = (hudMode + 1) % 3
+		prefs.cinemaHudMode = hudMode
+		notify("Panel: " + arrayOf("solo Hz", "estadísticas completas", "oculto")[hudMode])
+	}
+
+	private var ending = false
+	override fun onSessionEnded(reason: String)
+	{
+		if(ending) return
+		ending = true
+		notify("Sesión terminada: $reason")
+		handler.postDelayed({ finish() }, 3000)
+	}
+
+	override fun onDestroy()
+	{
+		handler.removeCallbacksAndMessages(null)
+		if(hasSession) session.detachOutput()
+		if(xr != 0L) { CinemaNative.destroy(xr); xr = 0L }
+		super.onDestroy()
+	}
+
+	// ---------------------------------------------------------------- panel (Hz, estadísticas, avisos)
+	private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(170, 255, 170); textSize = 30f; typeface = Typeface.MONOSPACE }
+	private val msgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 44f; typeface = Typeface.DEFAULT_BOLD }
+	private val hzPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(170, 255, 170); textSize = 64f; typeface = Typeface.DEFAULT_BOLD }
+	private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(185, 0, 0, 0) }
+
+	private fun drawHud()
+	{
+		val s = hud ?: return
+		val now = SystemClock.elapsedRealtime()
+		val msg = if(now < messageUntil) message else null
+		val hzValue = CinemaNative.refreshRate(xr)
+		val stats = if(hudMode == 1) session.overlayText(hzValue) else null
+		val showHz = hudMode == 0
+		val visible = msg != null || stats != null || showHz
+		CinemaNative.setHudVisible(xr, visible)
+		if(!visible) return
+		val canvas: Canvas = try { s.lockHardwareCanvas() } catch(e: Throwable) { return }
+		try
+		{
+			canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+			canvas.scale(1f, -1f, canvas.width / 2f, canvas.height / 2f)   // la superficie OpenXR va al revés
+			val hzText = "%.0f Hz".format(hzValue)
+			val lines = stats?.split("\n") ?: emptyList()
+			val textW = maxOf(msg?.let { msgPaint.measureText(it) } ?: 0f, lines.maxOfOrNull { textPaint.measureText(it) } ?: 0f,
+				if(showHz) hzPaint.measureText(hzText) else 0f)
+			val h = 24f + (if(msg != null) 52f else 0f) + (if(showHz) 76f else 0f) + lines.size * 38f
+			canvas.drawRoundRect(RectF(0f, 0f, minOf(canvas.width.toFloat(), textW + 56f), minOf(canvas.height.toFloat(), h)), 24f, 24f, bgPaint)
+			var y = 52f
+			if(msg != null) { canvas.drawText(msg, 28f, y, msgPaint); y += 52f }
+			if(showHz) { canvas.drawText(hzText, 28f, y + 18f, hzPaint); y += 76f }
+			for(line in lines) { if(y > canvas.height - 10) break; canvas.drawText(line, 28f, y, textPaint); y += 38f }
+		}
+		finally { s.unlockCanvasAndPost(canvas) }
+	}
+}

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veyra Quest · Emisor</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">Veyra <span>Quest Stream</span> · Emisor</a>
+  <span id="sigState" class="pill">Conectando…</span>
+</header>
+<main class="grid">
+  <section class="card">
+    <h2>1 · Fuente</h2>
+    <div class="row">
+      <button id="btnScreen" class="primary">Capturar ventana / pantalla</button>
+      <button id="btnCams">Usar cámara (Veyra Virtual Camera)</button>
+      <button id="btnTest">Patrón de prueba</button>
+    </div>
+    <div id="camBox" hidden>
+      <label>Cámara <select id="camSel"></select></label>
+      <label>Audio <select id="micSel"><option value="">Sin audio</option></select></label>
+      <div class="row"><button id="btnCamStart" class="primary">Iniciar cámara</button></div>
+    </div>
+    <p class="hint">
+      <b>Ventana:</b> elige la ventana de Veyra y marca «Compartir audio del sistema».
+      <b>Cámara:</b> activa en Veyra la salida «Veyra Virtual Camera» (Pro → junto a Grabar); entrega el vídeo ya procesado sin depender de la ventana.
+    </p>
+    <video id="preview" muted autoplay playsinline></video>
+    <div id="srcInfo" class="mono">Sin fuente</div>
+  </section>
+
+  <section class="card">
+    <h2>2 · Calidad</h2>
+    <label>Bitrate máximo <output id="brOut"></output>
+      <input type="range" id="bitrate" min="5" max="150" step="1"></label>
+    <label>Fotogramas por segundo
+      <select id="fps"><option>30</option><option>60</option><option>72</option><option>90</option><option>120</option></select></label>
+    <label>Códec <select id="codec"></select></label>
+    <label>Prioridad
+      <select id="prio">
+        <option value="maintain-framerate">Fluidez (juegos, PS5/Xbox/PC)</option>
+        <option value="maintain-resolution">Nitidez (películas)</option>
+        <option value="balanced">Equilibrado</option>
+      </select></label>
+    <p class="hint">Wi‑Fi 6/6E con el PC por cable: 40–80 Mbps suele ir bien. Si ves cortes, baja el bitrate.
+      El Quest 3 decodifica H.264, H.265, VP9 y AV1 por hardware.</p>
+  </section>
+
+  <section class="card wide">
+    <h2>3 · Visores</h2>
+    <p class="hint" id="urls">Abre en el navegador del Quest la dirección https:// que muestra el servidor.</p>
+    <table>
+      <thead><tr><th>Visor</th><th>Estado</th><th>Resolución</th><th>FPS</th><th>Bitrate</th><th>Códec / codificador</th><th>Límite</th><th>RTT</th></tr></thead>
+      <tbody id="peers"><tr><td colspan="8" class="hint">Nadie conectado todavía</td></tr></tbody>
+    </table>
+  </section>
+</main>
+<script type="module" src="sender.js"></script>
+</body>
+</html>

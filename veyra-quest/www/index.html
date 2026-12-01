@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veyra Quest Stream</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><a class="brand" href="./">Veyra <span>Quest Stream</span></a></header>
+<main>
+  <div id="insecure" class="warn" hidden>
+    Esta página no está en un contexto seguro: en el Quest, WebXR solo funciona por <b>HTTPS</b>
+    (o por <code>http://localhost</code> con <code>adb reverse</code>). Usa la dirección <b>https://</b> que muestra el servidor.
+  </div>
+  <div class="cards2">
+    <a class="card choice" href="sender.html">
+      <h2>Emisor · PC</h2>
+      <p class="hint">Abre esto en el PC donde corre Veyra. Captura la ventana de Veyra o su «Veyra Virtual Camera» y la envía por WebRTC.</p>
+    </a>
+    <a class="card choice" href="player.html">
+      <h2>Visor · Meta Quest 3</h2>
+      <p class="hint">Abre esto en el navegador del Quest. Pantalla de cine curva en VR o flotando en tu habitación con passthrough (MR).</p>
+    </a>
+  </div>
+  <p class="hint" id="urls"></p>
+</main>
+<script type="module">
+  if (!window.isSecureContext) document.getElementById('insecure').hidden = false;
+  fetch('/api/info').then(r => r.json()).then(i => {
+    const list = (i.ips || []).map(ip => `<code>https://${ip}:${i.https}/player.html</code>`).join(' · ');
+    document.getElementById('urls').innerHTML = list ? 'Dirección para el Quest: ' + list : '';
+  }).catch(() => {});
+</script>
+</body>
+</html>
