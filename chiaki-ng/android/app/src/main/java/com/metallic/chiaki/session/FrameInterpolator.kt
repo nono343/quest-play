@@ -195,11 +195,19 @@ void main() {
 precision highp float;
 uniform sampler2D src; uniform vec2 srcTexel;
 uniform float strength;   // 0,5 suave · 1 fuerte
+uniform float darkGain;   // ganancia máxima del aclarado de sombras que vendrá después (1 = sin aclarar)
+uniform float expandRange; // 1 = el vídeo viene en rango limitado (negro en 16/255)
 in vec2 uv; out vec4 o;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
 	vec3 c = texture(src, uv).rgb;
-	float sr = mix(0.010, 0.022, strength);
+	// En lo oscuro la PS5 gasta muchos menos bits (bitrate variable): los bloques y escalones son más
+	// grandes ahí y además el aclarado de sombras los amplifica. Se limpia más fuerte en las sombras.
+	float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	if (expandRange > 0.5) y = (y - 16.0 / 255.0) * (255.0 / 219.0);
+	float dark = 1.0 - smoothstep(0.03, 0.22, y);
+	float k = 1.0 + dark * min(0.5 + 0.4 * (darkGain - 1.0), 1.1);
+	float sr = mix(0.010, 0.022, strength) * k;
 	float inv = 1.0 / (2.0 * sr * sr);
 	vec3 acc = c; float ws = 1.0;
 	for (int i = 0; i < 8; i++) {
@@ -215,7 +223,7 @@ void main() {
 		}
 	}
 	vec3 b = acc / ws;
-	float th0 = mix(0.0085, 0.0140, strength);
+	float th0 = mix(0.0085, 0.0140, strength) * k;
 	for (int it = 1; it <= 3; it++) {
 		float rad = float(it) * mix(5.0, 7.0, strength);
 		float ang = hash(gl_FragCoord.xy + float(it) * 31.7) * 6.2832;
@@ -271,6 +279,8 @@ uniform float shadowGamma; // 1.0 sin cambio; <1 aclara sombras sin quemar las l
 uniform sampler2D adaptMap; // brillo local suavizado de la imagen (64x36)
 uniform float sceneMean;    // brillo medio logarítmico de la escena (adaptado en el tiempo)
 uniform float maxGain;      // ganancia máxima según el nivel de sombras (1 = desactivado)
+// brillo en rango completo (en rango limitado el negro llega como 16/255)
+float toFull(float v) { return expandRange > 0.5 ? (v - 16.0 / 255.0) * (255.0 / 219.0) : v; }
 vec3 range(vec3 c, vec2 st) {
 	if (expandRange > 0.5) c = clamp((c - 16.0 / 255.0) * (255.0 / 219.0), 0.0, 1.0);
 	if (maxGain > 1.001) {
@@ -310,7 +320,9 @@ vec3 range(vec3 c, vec2 st) {
 uniform float deband;    // 0 sin limpieza … 1 fuerte
 vec3 debandAt(sampler2D tex, vec2 s, vec2 texel, vec3 raw, vec3 e) {
 	if (deband <= 0.0) return e;
-	float th = mix(0.010, 0.022, deband);
+	// más fuerte en las sombras: ahí llegan menos bits y el aclarado (maxGain) amplifica los bloques
+	float dark = 1.0 - smoothstep(0.03, 0.22, toFull(dot(raw, vec3(0.2126, 0.7152, 0.0722))));
+	float th = mix(0.010, 0.022, deband) * (1.0 + dark * min(0.5 + 0.4 * (maxGain - 1.0), 1.1));
 	vec3 acc = raw; float wsum = 1.0;
 	for (int i = 0; i < 8; i++) {
 		float ang = float(i) * 0.785398 + 0.39;
@@ -354,6 +366,9 @@ void main() {
 		mnR += min(mnR, min(min(a, c), min(g, i)));
 		mxR += max(mxR, max(max(a, c), max(g, i)));
 		vec3 amp = sqrt(clamp(min(mnR, 2.0 - mxR) / max(mxR, vec3(1e-4)), 0.0, 1.0));
+		// CAS enfoca al máximo justo en lo oscuro y liso (mn/mx ≈ 1), que es donde están los bloques de
+		// compresión: en zonas sin nada claro alrededor se desvanece (un borde con algo de luz sí se enfoca)
+		amp *= smoothstep(0.03, 0.14, toFull(0.5 * max(mxR.r, max(mxR.g, mxR.b))));
 		vec3 w = -amp / mix(8.0, 4.5, sharp);
 		e = clamp((raw + w * (b + d + f + h)) / (1.0 + 4.0 * w), 0.0, 1.0);
 	}
@@ -389,6 +404,7 @@ void main() {
 		mnR += min(mnR, min(min(a, c), min(g, i)));
 		mxR += max(mxR, max(max(a, c), max(g, i)));
 		vec3 amp = sqrt(clamp(min(mnR, 2.0 - mxR) / max(mxR, vec3(1e-4)), 0.0, 1.0));
+		amp *= smoothstep(0.03, 0.14, toFull(0.5 * max(mxR.r, max(mxR.g, mxR.b))));   // sin enfocar bloques en sombras
 		vec3 w = -amp / mix(8.0, 4.5, sharp);
 		e = clamp((raw + w * (b + d + f + h)) / (1.0 + 4.0 * w), 0.0, 1.0);
 	}
@@ -1008,6 +1024,8 @@ void main() {
 			glUseProgram(pClean); target(fsrPrepTex, vw, vh); bind(pClean, 0, "src", frameTex)
 			glUniform2f(glGetUniformLocation(pClean, "srcTexel"), 1f / vw, 1f / vh)
 			glUniform1f(glGetUniformLocation(pClean, "strength"), debandLevel * 0.5f)
+			glUniform1f(glGetUniformLocation(pClean, "darkGain"), SHADOW_MAX_GAIN[shadowLevel.coerceIn(0, SHADOW_LEVELS - 1)])
+			glUniform1f(glGetUniformLocation(pClean, "expandRange"), if (rangeExpanded) 1f else 0f)
 			draw()
 			srcTex = fsrPrepTex
 		}
