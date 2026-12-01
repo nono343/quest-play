@@ -520,6 +520,14 @@ class StreamActivity : AppCompatActivity()
 		return viewModel.input.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
 	}
 
+	/** El click del panel táctil del DualSense llega como pulsación de ratón */
+	override fun dispatchTouchEvent(event: MotionEvent): Boolean
+	{
+		if(viewModel.input.onPointerEvent(event))
+			return true
+		return super.dispatchTouchEvent(event)
+	}
+
 	override fun onGenericMotionEvent(event: MotionEvent): Boolean
 	{
 		// Muchos mandos envían la cruceta como eje (HAT)

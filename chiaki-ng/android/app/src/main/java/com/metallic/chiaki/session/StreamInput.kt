@@ -173,8 +173,31 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		return true
 	}
 
+	/**
+	 * Click del panel táctil del DualSense. Con hid-playstation el panel es un dispositivo
+	 * aparte que Android trata como touchpad/ratón: el click llega como botón de ratón
+	 * (BUTTON_PRIMARY, o BUTTON_SECONDARY si se pulsa con dos dedos), no como tecla del mando.
+	 */
+	fun onPointerEvent(event: MotionEvent): Boolean
+	{
+		if(!event.isFromSource(InputDevice.SOURCE_MOUSE) && !event.isFromSource(InputDevice.SOURCE_TOUCHPAD))
+			return false
+		val pressed = event.actionMasked != MotionEvent.ACTION_CANCEL &&
+			event.buttonState and (MotionEvent.BUTTON_PRIMARY or MotionEvent.BUTTON_SECONDARY or MotionEvent.BUTTON_TERTIARY) != 0
+		val was = keyControllerState.buttons and ControllerState.BUTTON_TOUCHPAD != 0U
+		if(pressed != was)
+		{
+			keyControllerState.buttons = if(pressed) keyControllerState.buttons or ControllerState.BUTTON_TOUCHPAD
+				else keyControllerState.buttons and ControllerState.BUTTON_TOUCHPAD.inv()
+			controllerStateUpdated()
+		}
+		return true
+	}
+
 	fun onGenericMotionEvent(event: MotionEvent): Boolean
 	{
+		if(onPointerEvent(event))
+			return true
 		if(event.source and InputDevice.SOURCE_CLASS_JOYSTICK != InputDevice.SOURCE_CLASS_JOYSTICK)
 			return false
 		fun Float.signedAxis() = (this * Short.MAX_VALUE).toInt().toShort()
