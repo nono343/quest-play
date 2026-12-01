@@ -115,8 +115,7 @@ class HomeActivity : AppCompatActivity() {
 		}
 		if(intent.getBooleanExtra("fsr_dump", false))
 			com.metallic.chiaki.cinema.FsrSelfTest.dump(applicationContext, intent.getIntExtra("sharp", 1),
-				intent.getIntExtra("deband", 1), intent.getIntExtra("shadow", 0), intent.getIntExtra("pan", 0),
-				intent.getBooleanExtra("deblock", true))
+				intent.getIntExtra("deband", 1), intent.getIntExtra("shadow", 0), intent.getIntExtra("pan", 0))
 
 		lifecycleScope.launch {
 			VeyraImport.run(applicationContext)?.let {

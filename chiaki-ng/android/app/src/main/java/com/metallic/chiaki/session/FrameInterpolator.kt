@@ -102,55 +102,6 @@ void main() {
 	o = vec4(c, 1.0);
 }"""
 
-		// Filtro antibloques alineado con la rejilla de 8x8 del códec (1080 y 1920 son múltiplos de 8, así que la
-		// rejilla cuadra aunque la imagen venga girada en vertical). En cada borde de bloque mira 4 píxeles a cada
-		// lado: si los dos lados son lisos y el salto es pequeño, es un escalón de compresión y no un borde real →
-		// se reparte en una rampa de 8 píxeles. Los bordes y la textura de verdad no pasan el filtro y no se tocan.
-		// Se aplica a cada fotograma recién decodificado (antes de la fluidez: los generados también salen limpios).
-		private const val FS_DEBLOCK = """#version 300 es
-precision highp float;
-uniform sampler2D src;
-uniform float strength;   // 0,5 suave · 1 fuerte
-uniform float expandRange;
-in vec2 uv; out vec4 o;
-vec3 px(ivec2 p) { return texelFetch(src, clamp(p, ivec2(0), textureSize(src, 0) - 1), 0).rgb; }
-float mx(vec3 v) { return max(abs(v.r), max(abs(v.g), abs(v.b))); }
-// Corrección de este píxel por el borde de bloque más cercano en la dirección «dir»
-vec3 edge(ivec2 p, int pos, ivec2 dir, float tFlat, float tStep) {
-	int r = pos & 7;                      // posición dentro del bloque
-	int b = r < 4 ? pos - r : pos - r + 8;// primer píxel del bloque de después del borde más cercano
-	if (b <= 0 || b >= (dir.x != 0 ? textureSize(src, 0).x : textureSize(src, 0).y)) return vec3(0.0);
-	ivec2 base = p + dir * (b - pos);     // = primer píxel tras el borde
-	vec3 p3 = px(base - dir * 4), p2 = px(base - dir * 3), p1 = px(base - dir * 2), p0 = px(base - dir);
-	vec3 q0 = px(base), q1 = px(base + dir), q2 = px(base + dir * 2), q3 = px(base + dir * 3);
-	// lisura a cada lado (mayor diferencia entre vecinos) y tamaño del salto
-	float fl = max(max(mx(p3 - p2), mx(p2 - p1)), mx(p1 - p0));
-	float fr = max(max(mx(q0 - q1), mx(q1 - q2)), mx(q2 - q3));
-	vec3 d = q0 - p0;
-	float s = mx(d);
-	// lado liso, salto mayor que el ruido de dentro (si no, no hay bloque) y menor que un borde real
-	float w = (1.0 - smoothstep(tFlat, 2.0 * tFlat, max(fl, fr)))
-	        * smoothstep(0.6, 1.4, s / max(max(fl, fr), 1.0 / 512.0))
-	        * (1.0 - smoothstep(tStep, 1.6 * tStep, s));
-	if (w <= 0.0) return vec3(0.0);
-	// rampa: el píxel junto al borde se mueve casi la mitad del salto; el de 4 píxeles más allá, casi nada
-	float k = float(abs(pos - b) + (pos >= b ? 0 : -1)) + 0.5;   // distancia al borde (0,5 … 3,5)
-	float ramp = 0.5 - k / 8.0;
-	return d * ramp * (pos >= b ? -1.0 : 1.0) * w;
-}
-void main() {
-	ivec2 p = ivec2(gl_FragCoord.xy);
-	vec3 c = px(p);
-	// más permisivo en lo oscuro: ahí la PS5 gasta menos bits y los bloques son más grandes
-	float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
-	if (expandRange > 0.5) y = (y - 16.0 / 255.0) * (255.0 / 219.0);
-	float dark = 1.0 - smoothstep(0.03, 0.22, y);
-	float k = mix(1.0, 1.6, dark) * mix(0.8, 1.25, strength);
-	float tFlat = 0.010 * k, tStep = 0.045 * k;
-	vec3 corr = edge(p, p.x, ivec2(1, 0), tFlat, tStep) + edge(p, p.y, ivec2(0, 1), tFlat, tStep);
-	o = vec4(clamp(c + corr, 0.0, 1.0), 1.0);
-}"""
-
 		// RGBA completo -> luminancia a 1/4 (media de 4x4 con 4 muestras bilineales)
 		private const val FS_LUMA4 = """#version 300 es
 precision mediump float;
@@ -244,19 +195,11 @@ void main() {
 precision highp float;
 uniform sampler2D src; uniform vec2 srcTexel;
 uniform float strength;   // 0,5 suave · 1 fuerte
-uniform float darkGain;   // ganancia máxima del aclarado de sombras que vendrá después (1 = sin aclarar)
-uniform float expandRange; // 1 = el vídeo viene en rango limitado (negro en 16/255)
 in vec2 uv; out vec4 o;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
 	vec3 c = texture(src, uv).rgb;
-	// En lo oscuro la PS5 gasta muchos menos bits (bitrate variable): los bloques y escalones son más
-	// grandes ahí y además el aclarado de sombras los amplifica. Se limpia más fuerte en las sombras.
-	float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
-	if (expandRange > 0.5) y = (y - 16.0 / 255.0) * (255.0 / 219.0);
-	float dark = 1.0 - smoothstep(0.03, 0.22, y);
-	float k = 1.0 + dark * min(0.5 + 0.4 * (darkGain - 1.0), 1.1);
-	float sr = mix(0.010, 0.022, strength) * k;
+	float sr = mix(0.010, 0.022, strength);
 	float inv = 1.0 / (2.0 * sr * sr);
 	vec3 acc = c; float ws = 1.0;
 	for (int i = 0; i < 8; i++) {
@@ -272,7 +215,7 @@ void main() {
 		}
 	}
 	vec3 b = acc / ws;
-	float th0 = mix(0.0085, 0.0140, strength) * k;
+	float th0 = mix(0.0085, 0.0140, strength);
 	for (int it = 1; it <= 3; it++) {
 		float rad = float(it) * mix(5.0, 7.0, strength);
 		float ang = hash(gl_FragCoord.xy + float(it) * 31.7) * 6.2832;
@@ -328,8 +271,6 @@ uniform float shadowGamma; // 1.0 sin cambio; <1 aclara sombras sin quemar las l
 uniform sampler2D adaptMap; // brillo local suavizado de la imagen (64x36)
 uniform float sceneMean;    // brillo medio logarítmico de la escena (adaptado en el tiempo)
 uniform float maxGain;      // ganancia máxima según el nivel de sombras (1 = desactivado)
-// brillo en rango completo (en rango limitado el negro llega como 16/255)
-float toFull(float v) { return expandRange > 0.5 ? (v - 16.0 / 255.0) * (255.0 / 219.0) : v; }
 vec3 range(vec3 c, vec2 st) {
 	if (expandRange > 0.5) c = clamp((c - 16.0 / 255.0) * (255.0 / 219.0), 0.0, 1.0);
 	if (maxGain > 1.001) {
@@ -369,9 +310,7 @@ vec3 range(vec3 c, vec2 st) {
 uniform float deband;    // 0 sin limpieza … 1 fuerte
 vec3 debandAt(sampler2D tex, vec2 s, vec2 texel, vec3 raw, vec3 e) {
 	if (deband <= 0.0) return e;
-	// más fuerte en las sombras: ahí llegan menos bits y el aclarado (maxGain) amplifica los bloques
-	float dark = 1.0 - smoothstep(0.03, 0.22, toFull(dot(raw, vec3(0.2126, 0.7152, 0.0722))));
-	float th = mix(0.010, 0.022, deband) * (1.0 + dark * min(0.5 + 0.4 * (maxGain - 1.0), 1.1));
+	float th = mix(0.010, 0.022, deband);
 	vec3 acc = raw; float wsum = 1.0;
 	for (int i = 0; i < 8; i++) {
 		float ang = float(i) * 0.785398 + 0.39;
@@ -415,9 +354,6 @@ void main() {
 		mnR += min(mnR, min(min(a, c), min(g, i)));
 		mxR += max(mxR, max(max(a, c), max(g, i)));
 		vec3 amp = sqrt(clamp(min(mnR, 2.0 - mxR) / max(mxR, vec3(1e-4)), 0.0, 1.0));
-		// CAS enfoca al máximo justo en lo oscuro y liso (mn/mx ≈ 1), que es donde están los bloques de
-		// compresión: en zonas sin nada claro alrededor se desvanece (un borde con algo de luz sí se enfoca)
-		amp *= smoothstep(0.03, 0.14, toFull(0.5 * max(mxR.r, max(mxR.g, mxR.b))));
 		vec3 w = -amp / mix(8.0, 4.5, sharp);
 		e = clamp((raw + w * (b + d + f + h)) / (1.0 + 4.0 * w), 0.0, 1.0);
 	}
@@ -453,7 +389,6 @@ void main() {
 		mnR += min(mnR, min(min(a, c), min(g, i)));
 		mxR += max(mxR, max(max(a, c), max(g, i)));
 		vec3 amp = sqrt(clamp(min(mnR, 2.0 - mxR) / max(mxR, vec3(1e-4)), 0.0, 1.0));
-		amp *= smoothstep(0.03, 0.14, toFull(0.5 * max(mxR.r, max(mxR.g, mxR.b))));   // sin enfocar bloques en sombras
 		vec3 w = -amp / mix(8.0, 4.5, sharp);
 		e = clamp((raw + w * (b + d + f + h)) / (1.0 + 4.0 * w), 0.0, 1.0);
 	}
@@ -719,9 +654,6 @@ void main() {
 	/** Limpieza de compresión (bloques y escalones de color): 0 no, 1 suave, 2 fuerte. */
 	@Volatile var debandLevel = 1
 
-	/** Solo pruebas: filtro antibloques (va con la limpieza; false = solo la limpieza de antes). */
-	@Volatile var deblockEnabled = true
-
 	/** Nitidez: 0 sin, 1 media, 2 alta. */
 	@Volatile var sharpLevel = 1
 
@@ -770,7 +702,6 @@ void main() {
 	private lateinit var surfaceTexture: SurfaceTexture
 	private var oesTex = 0
 
-	private var pDeblock = 0; private var deblockTmp = 0
 	private var pOes = 0; private var pLuma4 = 0; private var pCopy = 0; private var pFlow = 0; private var pSmooth = 0; private var pInterp = 0; private var pPresent = 0; private var pMedian = 0
 	private var pFsrPrep = 0; private var pFsrEasu = 0; private var pFsrRcas = 0
 	private var pAdaptDown = 0; private var pAdaptBlur = 0; private var pErr = 0; private var pClean = 0
@@ -888,7 +819,7 @@ void main() {
 		check(EGL14.eglMakeCurrent(display, window, window, context)) { "eglMakeCurrent" }
 		EGL14.eglSwapInterval(display, 0)
 
-		pOes = program(FS_OES); pLuma4 = program(FS_LUMA4); pCopy = program(FS_COPY); pDeblock = program(FS_DEBLOCK)
+		pOes = program(FS_OES); pLuma4 = program(FS_LUMA4); pCopy = program(FS_COPY)
 		pFlow = program(FS_FLOW); pSmooth = program(FS_SMOOTH); pInterp = program(FS_INTERP)
 		pPresent = program(FS_PRESENT); pMedian = program(FS_MEDIAN)
 		pFsrPrep = program(FS_FSR_PREP); pFsrEasu = program(FS_FSR_EASU); pFsrRcas = program(FS_FSR_RCAS)
@@ -919,7 +850,6 @@ void main() {
 		medTmp = tex(l1w, l1h, GL_RG16F, GL_RG, GL_HALF_FLOAT)
 		midTex = tex(vw, vh, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
 		fsrPrepTex = tex(vw, vh, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
-		deblockTmp = tex(vw, vh, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
 		bwdS = tex(l1w, l1h, GL_RG16F, GL_RG, GL_HALF_FLOAT)
 		thumbTex = tex(thumbW, thumbH, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
 		ambTex = tex(AMB_W, AMB_H, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
@@ -1118,8 +1048,6 @@ void main() {
 			glUseProgram(pClean); target(fsrPrepTex, vw, vh); bind(pClean, 0, "src", frameTex)
 			glUniform2f(glGetUniformLocation(pClean, "srcTexel"), 1f / vw, 1f / vh)
 			glUniform1f(glGetUniformLocation(pClean, "strength"), debandLevel * 0.5f)
-			glUniform1f(glGetUniformLocation(pClean, "darkGain"), SHADOW_MAX_GAIN[shadowLevel.coerceIn(0, SHADOW_LEVELS - 1)])
-			glUniform1f(glGetUniformLocation(pClean, "expandRange"), if (rangeExpanded) 1f else 0f)
 			draw()
 			srcTex = fsrPrepTex
 		}
@@ -1420,9 +1348,7 @@ void main() {
 			surfaceTexture.getTransformMatrix(stMatrix)
 			nDecoded++
 			val staging = slots[stagingIdx]
-			// con la limpieza activada, el fotograma pasa antes por el filtro antibloques (decodificado → deblockTmp → slot)
-			val deblock = debandLevel > 0 && deblockEnabled
-			glUseProgram(pOes); target(if (deblock) deblockTmp else staging.frame, vw, vh)
+			glUseProgram(pOes); target(staging.frame, vw, vh)
 			glActiveTexture(GL_TEXTURE0); glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
 			glUniform1i(glGetUniformLocation(pOes, "src"), 0)
 			glUniformMatrix4fv(glGetUniformLocation(pOes, "st"), 1, false, stMatrix, 0)
@@ -1434,12 +1360,6 @@ void main() {
 			glUniform1i(glGetUniformLocation(pOes, "hdr"), hdrMode)
 			glUniform1f(glGetUniformLocation(pOes, "refWhite"), hdrRefWhite)
 			draw()
-			if (deblock) {
-				glUseProgram(pDeblock); target(staging.frame, vw, vh); bind(pDeblock, 0, "src", deblockTmp)
-				glUniform1f(glGetUniformLocation(pDeblock, "strength"), debandLevel * 0.5f)
-				glUniform1f(glGetUniformLocation(pDeblock, "expandRange"), if (rangeExpanded) 1f else 0f)
-				draw()
-			}
 			if (ambientEnabled && nDecoded % 4 == 0) sampleAmbient(staging.frame)
 
 			if (!interpolate) {

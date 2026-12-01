@@ -93,7 +93,7 @@ Mantén **Create** (Share en DualShock 4, Vista en Xbox) y pulsa otro botón. Es
 | → | Color: natural → vivo → muy vivo |
 | ← | Sombras: +0 … +3 |
 | △ / Y | Nitidez: no → media → alta |
-| ✕ / A | Limpieza de compresión: no → suave → fuerte. Incluye el filtro antibloques (rejilla de 8×8 del códec, más fuerte en las sombras) |
+| ✕ / A | Limpieza de compresión: no → suave → fuerte |
 | L1 / R1 | Achicar / agrandar la pantalla, un 10 % cada vez (solo modo cine; también con Xbox). Cada entorno recuerda el suyo |
 | L2 / R2 | Acercar / alejar la pantalla, un 10 % cada vez (solo modo cine; también con Xbox) |
 | R3 | Tamaño y distancia como vienen en el fondo (solo modo cine; también con Xbox) |

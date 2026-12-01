@@ -143,7 +143,7 @@ object FsrSelfTest
 	}
 
 	/** Imagen de detalle (degradados, líneas finas, texto) → procesado completo → PNG de entrada y salida en files/. */
-	fun dump(context: android.content.Context, sharp: Int, deband: Int, shadow: Int, pan: Int = 0, deblock: Boolean = true)
+	fun dump(context: android.content.Context, sharp: Int, deband: Int, shadow: Int, pan: Int = 0)
 	{
 		if(pan > 0) { dumpPan(context, sharp, deband, shadow, pan); return }
 		Thread {
@@ -153,7 +153,7 @@ object FsrSelfTest
 			catch(e: Throwable) { android.util.Log.e(tag, "el interpolador no arranca", e); return@Thread }
 			fi.flipY = false
 			fi.interpolate = false
-			fi.sharpLevel = sharp; fi.debandLevel = deband; fi.shadowLevel = shadow; fi.deblockEnabled = deblock
+			fi.sharpLevel = sharp; fi.debandLevel = deband; fi.shadowLevel = shadow
 			val src = android.graphics.Bitmap.createBitmap(1920, 1080, android.graphics.Bitmap.Config.ARGB_8888)
 			run {
 				val c = android.graphics.Canvas(src)
@@ -188,7 +188,7 @@ object FsrSelfTest
 				val out = android.graphics.Bitmap.createBitmap(plane.rowStride / plane.pixelStride, img.height, android.graphics.Bitmap.Config.ARGB_8888)
 				out.copyPixelsFromBuffer(plane.buffer)
 				img.close()
-				val name = "dump_s${sharp}_d${deband}_h$shadow" + if(deblock) "" else "_sinbloques"
+				val name = "dump_s${sharp}_d${deband}_h$shadow"
 				java.io.File(context.filesDir, "$name.png").outputStream().use { android.graphics.Bitmap.createBitmap(out, 0, 0, CINEMA_W, CINEMA_H).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
 				java.io.File(context.filesDir, "dump_in.png").outputStream().use { src.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
 				android.util.Log.i(tag, "guardado $name.png")
