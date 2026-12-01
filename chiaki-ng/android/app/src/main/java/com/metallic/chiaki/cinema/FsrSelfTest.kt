@@ -93,14 +93,23 @@ object FsrSelfTest
 	}
 
 	/** 3D: escena sintética (cielo, montañas, suelo, objeto cercano) → salida lado a lado → PNG en files/stereo_test */
-	fun dumpStereo(context: android.content.Context, level: Int)
+	fun dumpStereo(context: android.content.Context, level: Int, eyeW: Int = CINEMA_W, eyeH: Int = CINEMA_H, retarget: Boolean = false)
 	{
 		Thread {
 			val tag = "FsrTest"
-			val reader = android.media.ImageReader.newInstance(CINEMA_W * 2, CINEMA_H, android.graphics.PixelFormat.RGBA_8888, 3)
+			val reader = android.media.ImageReader.newInstance(eyeW * 2, eyeH, android.graphics.PixelFormat.RGBA_8888, 3)
 			reader.setOnImageAvailableListener({ r -> r.acquireLatestImage()?.close() }, android.os.Handler(android.os.Looper.getMainLooper()))
-			val fi = try { com.metallic.chiaki.session.FrameInterpolator(reader.surface, CINEMA_W * 2, CINEMA_H, 1920, 1080) }
+			// con «retarget» empieza pintando a 1080p en otra superficie y cambia a la de [eyeW] en marcha
+			val first = if(retarget) android.media.ImageReader.newInstance(CINEMA_W * 2, CINEMA_H, android.graphics.PixelFormat.RGBA_8888, 3).apply {
+				setOnImageAvailableListener({ r -> r.acquireLatestImage()?.close() }, android.os.Handler(android.os.Looper.getMainLooper())) } else null
+			val fi = try {
+				if(first != null) com.metallic.chiaki.session.FrameInterpolator(first.surface, CINEMA_W * 2, CINEMA_H, 1920, 1080)
+				else com.metallic.chiaki.session.FrameInterpolator(reader.surface, eyeW * 2, eyeH, 1920, 1080) }
 			catch(e: Throwable) { android.util.Log.e(tag, "el interpolador no arranca", e); return@Thread }
+			if(first != null) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+				fi.retarget(reader.surface, eyeW * 2, eyeH) { ok -> android.util.Log.i(tag, "stereo_test: retarget a ${eyeW}x$eyeH " + if(ok) "bien" else "FALLO") }
+			}, 300)
+			fi.measureGpu = true
 			fi.flipY = true; fi.sbs = true; fi.stereoLevel = level; fi.interpolate = false; fi.screenWidthM = 4.6f
 			val dir = java.io.File(context.filesDir, "stereo_test").apply { deleteRecursively(); mkdirs() }
 			try
@@ -125,6 +134,7 @@ object FsrSelfTest
 					Thread.sleep(33)
 				}
 				Thread.sleep(800)
+				android.util.Log.i(tag, "stereo_test ${eyeW}x$eyeH por ojo, 3D $level: %.2f ms de GPU por fotograma".format(fi.avgPresentMs))
 				android.util.Log.i(tag, "stereo_test listo en $dir")
 			}
 			catch(e: Throwable) { android.util.Log.e(tag, "fallo", e) }
@@ -133,7 +143,7 @@ object FsrSelfTest
 	}
 
 	/** Imagen de detalle (degradados, líneas finas, texto) → procesado completo → PNG de entrada y salida en files/. */
-	fun dump(context: android.content.Context, sharp: Int, deband: Int, shadow: Int, pan: Int = 0)
+	fun dump(context: android.content.Context, sharp: Int, deband: Int, shadow: Int, pan: Int = 0, deblock: Boolean = true)
 	{
 		if(pan > 0) { dumpPan(context, sharp, deband, shadow, pan); return }
 		Thread {
@@ -143,7 +153,7 @@ object FsrSelfTest
 			catch(e: Throwable) { android.util.Log.e(tag, "el interpolador no arranca", e); return@Thread }
 			fi.flipY = false
 			fi.interpolate = false
-			fi.sharpLevel = sharp; fi.debandLevel = deband; fi.shadowLevel = shadow
+			fi.sharpLevel = sharp; fi.debandLevel = deband; fi.shadowLevel = shadow; fi.deblockEnabled = deblock
 			val src = android.graphics.Bitmap.createBitmap(1920, 1080, android.graphics.Bitmap.Config.ARGB_8888)
 			run {
 				val c = android.graphics.Canvas(src)
@@ -178,7 +188,7 @@ object FsrSelfTest
 				val out = android.graphics.Bitmap.createBitmap(plane.rowStride / plane.pixelStride, img.height, android.graphics.Bitmap.Config.ARGB_8888)
 				out.copyPixelsFromBuffer(plane.buffer)
 				img.close()
-				val name = "dump_s${sharp}_d${deband}_h$shadow"
+				val name = "dump_s${sharp}_d${deband}_h$shadow" + if(deblock) "" else "_sinbloques"
 				java.io.File(context.filesDir, "$name.png").outputStream().use { android.graphics.Bitmap.createBitmap(out, 0, 0, CINEMA_W, CINEMA_H).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
 				java.io.File(context.filesDir, "dump_in.png").outputStream().use { src.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
 				android.util.Log.i(tag, "guardado $name.png")

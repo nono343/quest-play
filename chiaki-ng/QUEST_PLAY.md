@@ -93,13 +93,14 @@ Mantén **Create** (Share en DualShock 4, Vista en Xbox) y pulsa otro botón. Es
 | → | Color: natural → vivo → muy vivo |
 | ← | Sombras: +0 … +3 |
 | △ / Y | Nitidez: no → media → alta |
-| ✕ / A | Limpieza de compresión: no → suave → fuerte |
+| ✕ / A | Limpieza de compresión: no → suave → fuerte. Incluye el filtro antibloques (rejilla de 8×8 del códec, más fuerte en las sombras) |
 | L1 / R1 | Achicar / agrandar la pantalla, un 10 % cada vez (solo modo cine; también con Xbox). Cada entorno recuerda el suyo |
 | L2 / R2 | Acercar / alejar la pantalla, un 10 % cada vez (solo modo cine; también con Xbox) |
 | R3 | Tamaño y distancia como vienen en el fondo (solo modo cine; también con Xbox) |
 | □ / X | Guardar 6 fotogramas para analizarlos en el PC (solo modo cine) |
 | ○ / B | 3D: no → suave → intenso (solo modo cine) |
-| L3 | Menú «Cine» (solo modo cine; también con Xbox): ↑↓ fondo (cambia en directo); ←→ en las filas de abajo: forma (curva/suave/plana), tamaño y distancia. ✕ guardar, ○ cancelar (el fondo y la forma; el tamaño y la distancia se guardan al momento) |
+| Options | Resolución de la pantalla de cine: 1080p por ojo (1:1) → 1440p (FSR) → 4K (FSR). Cambia al momento sin cortar el vídeo y se guarda (solo modo cine) |
+| L3 | Menú «Cine» (solo modo cine; también con Xbox): ↑↓ fondo (cambia en directo); ←→ en las filas de abajo: forma (curva/suave/plana), tamaño, distancia y resolución. ✕ guardar, ○ cancelar (el fondo y la forma; el tamaño, la distancia y la resolución se guardan al momento) |
 
 ### Mandos Touch (modo cine, PS5/PS4)
 

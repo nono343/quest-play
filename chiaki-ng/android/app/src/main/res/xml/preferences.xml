@@ -45,6 +45,14 @@
             app:useSimpleSummaryProvider="true" />
 
         <ListPreference
+            app:key="quest_cinema_res"
+            app:title="Resolución de la pantalla de cine"
+            app:entries="@array/quest_cinema_res_names"
+            app:entryValues="@array/quest_cinema_res_values"
+            app:defaultValue="0"
+            app:useSimpleSummaryProvider="true" />
+
+        <ListPreference
             app:key="quest_cinema_background"
             app:title="Fondo (modo cine)"
             app:entries="@array/quest_cinema_background_names"

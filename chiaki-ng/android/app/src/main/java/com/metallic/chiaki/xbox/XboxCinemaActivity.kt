@@ -36,12 +36,12 @@ class XboxCinemaActivity : XboxStreamActivity()
 			onAmbientChanged = { on -> ambient = on; if(hasSession) session.interpolator?.ambientEnabled = on }
 		}
 		CinemaNative.setCurve(xr, prefs.cinemaCurve)
-		menu = com.metallic.chiaki.cinema.BackgroundMenu(background!!, prefs.cinemaCurve, { CinemaNative.setCurve(xr, it) }) { saved ->
+		menu = com.metallic.chiaki.cinema.BackgroundMenu(background!!, prefs.cinemaCurve, { CinemaNative.setCurve(xr, it) }, onClose = { saved ->
 			val bg = background!!
 			val curve = menu?.curve ?: 0
 			if(saved) { prefs.cinemaBackground = bg.style; prefs.cinemaCurve = curve }
 			notify(if(saved) "Fondo: ${com.metallic.chiaki.cinema.CinemaBackground.NAMES[bg.style]} · pantalla ${CinemaNative.CURVE_NAMES[curve]}" else "Sin cambios")
-		}
+		})
 		applyScreen()
 		handler.post(tick)
 	}

@@ -316,6 +316,17 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 		session?.setSurface(surface)
 	}
 
+	/**
+	 * Quest Play: pasar a pintar en otra superficie sin parar el decodificador (cambio de resolución de la
+	 * pantalla de cine en marcha). Devuelve false si no hay interpolador; [done] llega en el hilo de la GPU.
+	 */
+	fun retargetOutput(output: Surface, width: Int, height: Int, done: (Boolean) -> Unit): Boolean
+	{
+		val fi = interpolator ?: return false
+		fi.retarget(output, width, height, done)
+		return true
+	}
+
 	/** Quest Play: suelta el destino del vídeo (antes de destruir la superficie). */
 	fun detachOutput()
 	{

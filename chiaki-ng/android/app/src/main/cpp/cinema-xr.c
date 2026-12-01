@@ -60,6 +60,13 @@ typedef struct
 	volatile int hud_visible;
 	volatile float refresh;
 	jobject video_surface, hud_surface;   // referencias globales
+	// Cambio de resolución de la pantalla de cine sin salir: se crea la swapchain nueva junto a la vieja,
+	// Java pasa a pintar en ella (pendingSurface) y luego confirma (commitVideo) para soltar la vieja.
+	volatile int resize_req, commit_req, next_ready;
+	int next_w, next_h;
+	XrSwapchain next_sc;
+	jobject next_surface;
+	pthread_mutex_t surf_lock;
 
 	XrInstance instance;
 	XrSystemId system;
@@ -562,7 +569,7 @@ static void poll_touch(Cinema *c, JNIEnv *env)
 
 // Swapchains de superficie Android. Como en el ejemplo XrCompositor de Meta: formato, muestras,
 // caras, capas y mipmaps a 0 (los decide el sistema). Se crean con la sesión ya iniciada.
-static int create_swapchains(Cinema *c, JNIEnv *env)
+static int create_surface_sc(Cinema *c, JNIEnv *env, int w, int h, XrSwapchain *out_sc, jobject *out_surf)
 {
 	XrSwapchainCreateInfo sc = { XR_TYPE_SWAPCHAIN_CREATE_INFO };
 	sc.createFlags = 0;
@@ -572,12 +579,62 @@ static int create_swapchains(Cinema *c, JNIEnv *env)
 	sc.faceCount = 0;
 	sc.arraySize = 0;
 	sc.mipCount = 0;
-	sc.width = (uint32_t)c->video_w;
-	sc.height = (uint32_t)c->video_h;
+	sc.width = (uint32_t)w;
+	sc.height = (uint32_t)h;
 	jobject surf = NULL;
-	if(!ok(c->create_surface_swapchain(c->session, &sc, &c->video_sc, &surf), "swapchain de vídeo") || !surf)
+	if(!ok(c->create_surface_swapchain(c->session, &sc, out_sc, &surf), "swapchain de superficie") || !surf)
 		return 0;
-	c->video_surface = (*env)->NewGlobalRef(env, surf);
+	*out_surf = (*env)->NewGlobalRef(env, surf);
+	return 1;
+}
+
+/** Hilo de OpenXR: atiende un cambio de resolución pedido desde Java (crear la nueva / soltar la vieja). */
+static void handle_video_resize(Cinema *c, JNIEnv *env)
+{
+	if(c->resize_req && c->running)
+	{
+		c->resize_req = 0;
+		if(c->next_sc == XR_NULL_HANDLE && create_surface_sc(c, env, c->next_w, c->next_h, &c->next_sc, &c->next_surface))
+		{
+			c->next_ready = 1;
+			LOGI("pantalla de cine nueva: %dx%d", c->next_w, c->next_h);
+		}
+		else
+			LOGE("no se pudo crear la pantalla de cine de %dx%d", c->next_w, c->next_h);
+	}
+	if(c->commit_req)
+	{
+		c->commit_req = 0;
+		if(c->next_sc == XR_NULL_HANDLE)
+			return;
+		XrSwapchain old_sc = c->video_sc;
+		pthread_mutex_lock(&c->surf_lock);
+		jobject old_surf = c->video_surface;
+		c->video_sc = c->next_sc;
+		c->video_surface = c->next_surface;
+		c->video_w = c->next_w;
+		c->video_h = c->next_h;
+		c->next_sc = XR_NULL_HANDLE;
+		c->next_surface = NULL;
+		c->next_ready = 0;
+		pthread_mutex_unlock(&c->surf_lock);
+		xrDestroySwapchain(old_sc);
+		if(old_surf) (*env)->DeleteGlobalRef(env, old_surf);
+	}
+}
+
+static int create_swapchains(Cinema *c, JNIEnv *env)
+{
+	jobject vs = NULL;
+	if(!create_surface_sc(c, env, c->video_w, c->video_h, &c->video_sc, &vs))
+		return 0;
+	pthread_mutex_lock(&c->surf_lock);
+	c->video_surface = vs;
+	pthread_mutex_unlock(&c->surf_lock);
+
+	XrSwapchainCreateInfo sc = { XR_TYPE_SWAPCHAIN_CREATE_INFO };
+	sc.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+	jobject surf;
 
 	sc.width = HUD_W;
 	sc.height = HUD_H;
@@ -942,6 +999,9 @@ static void render_frame(Cinema *c)
 static void cleanup(Cinema *c, JNIEnv *env)
 {
 	if(c->video_sc) xrDestroySwapchain(c->video_sc);
+	if(c->next_sc) xrDestroySwapchain(c->next_sc);
+	c->next_sc = XR_NULL_HANDLE;
+	c->next_ready = 0;
 	if(c->hud_sc) xrDestroySwapchain(c->hud_sc);
 	scene_destroy(c->scene);
 	c->scene = NULL;
@@ -1000,6 +1060,7 @@ static void *cinema_thread(void *user)
 			}
 			if(c->running && c->video_sc != XR_NULL_HANDLE)
 			{
+				handle_video_resize(c, env);
 				render_frame(c);
 				poll_touch(c, env);
 				apply_haptics(c);
@@ -1035,6 +1096,7 @@ JNIEXPORT jlong JNICALL CINEMA_FCN(create)(JNIEnv *env, jobject obj, jobject act
 	c->hud_visible = 1;
 	c->state = ST_STARTING;
 	pthread_mutex_init(&c->capture_lock, NULL);
+	pthread_mutex_init(&c->surf_lock, NULL);
 	// luz por defecto (sin partida): blanco cálido tenue
 	for(int i = 0; i < 3; i++) { c->light[i * 3] = 0.55f; c->light[i * 3 + 1] = 0.5f; c->light[i * 3 + 2] = 0.45f; }
 	if(pthread_create(&c->thread, NULL, cinema_thread, c) != 0)
@@ -1057,7 +1119,39 @@ JNIEXPORT jint JNICALL CINEMA_FCN(state)(JNIEnv *env, jobject obj, jlong ptr)
 JNIEXPORT jobject JNICALL CINEMA_FCN(videoSurface)(JNIEnv *env, jobject obj, jlong ptr)
 {
 	Cinema *c = (Cinema *)(intptr_t)ptr;
-	return (c && c->state == ST_READY) ? c->video_surface : NULL;
+	if(!c || c->state != ST_READY) return NULL;
+	pthread_mutex_lock(&c->surf_lock);
+	jobject r = c->video_surface ? (*env)->NewLocalRef(env, c->video_surface) : NULL;
+	pthread_mutex_unlock(&c->surf_lock);
+	return r;
+}
+
+/** Pedir una pantalla de cine de otro tamaño (en píxeles, lado a lado). Llega por [pendingVideoSurface]. */
+JNIEXPORT void JNICALL CINEMA_FCN(resizeVideo)(JNIEnv *env, jobject obj, jlong ptr, jint w, jint h)
+{
+	Cinema *c = (Cinema *)(intptr_t)ptr;
+	if(!c || c->next_ready || c->next_sc) return;
+	c->next_w = w;
+	c->next_h = h;
+	c->resize_req = 1;
+}
+
+/** La superficie nueva, cuando ya existe (NULL mientras tanto). */
+JNIEXPORT jobject JNICALL CINEMA_FCN(pendingVideoSurface)(JNIEnv *env, jobject obj, jlong ptr)
+{
+	Cinema *c = (Cinema *)(intptr_t)ptr;
+	if(!c || !c->next_ready) return NULL;
+	pthread_mutex_lock(&c->surf_lock);
+	jobject r = c->next_surface ? (*env)->NewLocalRef(env, c->next_surface) : NULL;
+	pthread_mutex_unlock(&c->surf_lock);
+	return r;
+}
+
+/** Java ya pinta en la superficie nueva: mostrarla y soltar la vieja. */
+JNIEXPORT void JNICALL CINEMA_FCN(commitVideo)(JNIEnv *env, jobject obj, jlong ptr)
+{
+	Cinema *c = (Cinema *)(intptr_t)ptr;
+	if(c && c->next_ready) c->commit_req = 1;
 }
 
 JNIEXPORT jobject JNICALL CINEMA_FCN(hudSurface)(JNIEnv *env, jobject obj, jlong ptr)
@@ -1190,9 +1284,11 @@ JNIEXPORT void JNICALL CINEMA_FCN(destroy)(JNIEnv *env, jobject obj, jlong ptr)
 	pthread_join(c->thread, NULL);
 	if(c->video_surface) (*env)->DeleteGlobalRef(env, c->video_surface);
 	if(c->hud_surface) (*env)->DeleteGlobalRef(env, c->hud_surface);
+	if(c->next_surface) (*env)->DeleteGlobalRef(env, c->next_surface);
 	free(c->room_capture);
 	free(c->scene_path);
 	pthread_mutex_destroy(&c->capture_lock);
+	pthread_mutex_destroy(&c->surf_lock);
 	(*env)->DeleteGlobalRef(env, c->activity);
 	free(c);
 }

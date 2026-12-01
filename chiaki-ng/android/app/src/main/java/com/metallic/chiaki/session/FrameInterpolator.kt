@@ -31,7 +31,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 class FrameInterpolator(
-	val output: Surface,
+	output: Surface,
 	@Volatile private var outW: Int,
 	@Volatile private var outH: Int,
 	videoWidth: Int,
@@ -100,6 +100,55 @@ void main() {
 		c = pow(clamp(lin, 0.0, 1.0), vec3(1.0 / 2.2));
 	}
 	o = vec4(c, 1.0);
+}"""
+
+		// Filtro antibloques alineado con la rejilla de 8x8 del códec (1080 y 1920 son múltiplos de 8, así que la
+		// rejilla cuadra aunque la imagen venga girada en vertical). En cada borde de bloque mira 4 píxeles a cada
+		// lado: si los dos lados son lisos y el salto es pequeño, es un escalón de compresión y no un borde real →
+		// se reparte en una rampa de 8 píxeles. Los bordes y la textura de verdad no pasan el filtro y no se tocan.
+		// Se aplica a cada fotograma recién decodificado (antes de la fluidez: los generados también salen limpios).
+		private const val FS_DEBLOCK = """#version 300 es
+precision highp float;
+uniform sampler2D src;
+uniform float strength;   // 0,5 suave · 1 fuerte
+uniform float expandRange;
+in vec2 uv; out vec4 o;
+vec3 px(ivec2 p) { return texelFetch(src, clamp(p, ivec2(0), textureSize(src, 0) - 1), 0).rgb; }
+float mx(vec3 v) { return max(abs(v.r), max(abs(v.g), abs(v.b))); }
+// Corrección de este píxel por el borde de bloque más cercano en la dirección «dir»
+vec3 edge(ivec2 p, int pos, ivec2 dir, float tFlat, float tStep) {
+	int r = pos & 7;                      // posición dentro del bloque
+	int b = r < 4 ? pos - r : pos - r + 8;// primer píxel del bloque de después del borde más cercano
+	if (b <= 0 || b >= (dir.x != 0 ? textureSize(src, 0).x : textureSize(src, 0).y)) return vec3(0.0);
+	ivec2 base = p + dir * (b - pos);     // = primer píxel tras el borde
+	vec3 p3 = px(base - dir * 4), p2 = px(base - dir * 3), p1 = px(base - dir * 2), p0 = px(base - dir);
+	vec3 q0 = px(base), q1 = px(base + dir), q2 = px(base + dir * 2), q3 = px(base + dir * 3);
+	// lisura a cada lado (mayor diferencia entre vecinos) y tamaño del salto
+	float fl = max(max(mx(p3 - p2), mx(p2 - p1)), mx(p1 - p0));
+	float fr = max(max(mx(q0 - q1), mx(q1 - q2)), mx(q2 - q3));
+	vec3 d = q0 - p0;
+	float s = mx(d);
+	// lado liso, salto mayor que el ruido de dentro (si no, no hay bloque) y menor que un borde real
+	float w = (1.0 - smoothstep(tFlat, 2.0 * tFlat, max(fl, fr)))
+	        * smoothstep(0.6, 1.4, s / max(max(fl, fr), 1.0 / 512.0))
+	        * (1.0 - smoothstep(tStep, 1.6 * tStep, s));
+	if (w <= 0.0) return vec3(0.0);
+	// rampa: el píxel junto al borde se mueve casi la mitad del salto; el de 4 píxeles más allá, casi nada
+	float k = float(abs(pos - b) + (pos >= b ? 0 : -1)) + 0.5;   // distancia al borde (0,5 … 3,5)
+	float ramp = 0.5 - k / 8.0;
+	return d * ramp * (pos >= b ? -1.0 : 1.0) * w;
+}
+void main() {
+	ivec2 p = ivec2(gl_FragCoord.xy);
+	vec3 c = px(p);
+	// más permisivo en lo oscuro: ahí la PS5 gasta menos bits y los bloques son más grandes
+	float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	if (expandRange > 0.5) y = (y - 16.0 / 255.0) * (255.0 / 219.0);
+	float dark = 1.0 - smoothstep(0.03, 0.22, y);
+	float k = mix(1.0, 1.6, dark) * mix(0.8, 1.25, strength);
+	float tFlat = 0.010 * k, tStep = 0.045 * k;
+	vec3 corr = edge(p, p.x, ivec2(1, 0), tFlat, tStep) + edge(p, p.y, ivec2(0, 1), tFlat, tStep);
+	o = vec4(clamp(c + corr, 0.0, 1.0), 1.0);
 }"""
 
 		// RGBA completo -> luminancia a 1/4 (media de 4x4 con 4 muestras bilineales)
@@ -518,6 +567,7 @@ precision highp float;
 uniform sampler2D src;
 uniform float sharpness;  // con.x = exp2(-paradas): 1 máximo; 0 desactiva
 uniform float flipY;
+uniform vec2 origin;      // esquina del viewport (lado a lado: el ojo derecho empieza en x = ancho de un ojo)
 out vec4 o;
 const float RCAS_LIMIT = 0.25 - (1.0 / 16.0);
 vec3 ld(ivec2 p) { return texelFetch(src, clamp(p, ivec2(0), textureSize(src, 0) - 1), 0).rgb; }
@@ -525,7 +575,7 @@ float luma2(vec3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }
 float max3(float a, float b, float c) { return max(a, max(b, c)); }
 float min3(float a, float b, float c) { return min(a, min(b, c)); }
 void main() {
-	ivec2 sp = ivec2(gl_FragCoord.xy);
+	ivec2 sp = ivec2(gl_FragCoord.xy - origin);
 	if (flipY > 0.5) sp.y = textureSize(src, 0).y - 1 - sp.y;
 	vec3 b = ld(sp + ivec2(0, -1)), d = ld(sp + ivec2(-1, 0)), e = ld(sp), f = ld(sp + ivec2(1, 0)), h = ld(sp + ivec2(0, 1));
 	if (sharpness <= 0.0) { o = vec4(e, 1.0); return; }
@@ -669,6 +719,9 @@ void main() {
 	/** Limpieza de compresión (bloques y escalones de color): 0 no, 1 suave, 2 fuerte. */
 	@Volatile var debandLevel = 1
 
+	/** Solo pruebas: filtro antibloques (va con la limpieza; false = solo la limpieza de antes). */
+	@Volatile var deblockEnabled = true
+
 	/** Nitidez: 0 sin, 1 media, 2 alta. */
 	@Volatile var sharpLevel = 1
 
@@ -711,14 +764,19 @@ void main() {
 	private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
 	private var context: EGLContext = EGL14.EGL_NO_CONTEXT
 	private var window: EGLSurface = EGL14.EGL_NO_SURFACE
+	private lateinit var eglConfig: EGLConfig
+	/** Superficie donde se pinta (cambia con [retarget]). */
+	@Volatile var output: Surface = output; private set
 	private lateinit var surfaceTexture: SurfaceTexture
 	private var oesTex = 0
 
+	private var pDeblock = 0; private var deblockTmp = 0
 	private var pOes = 0; private var pLuma4 = 0; private var pCopy = 0; private var pFlow = 0; private var pSmooth = 0; private var pInterp = 0; private var pPresent = 0; private var pMedian = 0
 	private var pFsrPrep = 0; private var pFsrEasu = 0; private var pFsrRcas = 0
 	private var pAdaptDown = 0; private var pAdaptBlur = 0; private var pErr = 0; private var pClean = 0
 	private var adaptMid = 0; private var adaptTex = 0; private var adaptTmp = 0
 	private var fsrPrepTex = 0; private var fsrUpTex = 0; private var fsrUpW = 0; private var fsrUpH = 0
+	private var fsrSharpTex = 0   // 3D en cine con FSR: ojo ya escalado y enfocado, antes de separar las vistas
 	private var pDepth = 0; private var pDepthBlur = 0; private var pStereo = 0
 	private var monoTex = 0; private val depthEma = IntArray(2); private var depthEmaIdx = 0; private var depthTex = 0
 	private var depthFresh = true
@@ -773,6 +831,26 @@ void main() {
 
 	fun resize(w: Int, h: Int) { outW = w; outH = h }
 
+	/**
+	 * Pasar a pintar en otra superficie (p. ej. la pantalla de cine a otra resolución) sin parar el
+	 * decodificador: la entrada ([inputSurface]) no cambia. [done] se llama en el hilo de la GPU al terminar.
+	 */
+	fun retarget(newOutput: Surface, w: Int, h: Int, done: (Boolean) -> Unit) {
+		handler.post {
+			var okay = false
+			try {
+				EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, context)
+				if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
+				window = EGL14.eglCreateWindowSurface(display, eglConfig, newOutput, intArrayOf(EGL14.EGL_NONE), 0)
+				okay = window != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, window, window, context)
+				if (okay) EGL14.eglSwapInterval(display, 0)
+				output = newOutput; outW = w; outH = h
+			} catch (e: Throwable) { Log.e(TAG, "retarget", e) }
+			Log.i(TAG, "salida cambiada a ${w}x$h: " + if (okay) "bien" else "fallo")
+			done(okay)
+		}
+	}
+
 	fun release() {
 		handler.post {
 			handler.removeCallbacks(presentB)
@@ -804,12 +882,13 @@ void main() {
 		check(EGL14.eglChooseConfig(display, cfgAttr, 0, configs, 0, 1, num, 0) && num[0] > 0) { "eglChooseConfig" }
 		context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
 		check(context != EGL14.EGL_NO_CONTEXT) { "eglCreateContext" }
+		eglConfig = configs[0]!!
 		window = EGL14.eglCreateWindowSurface(display, configs[0], output, intArrayOf(EGL14.EGL_NONE), 0)
 		check(window != EGL14.EGL_NO_SURFACE) { "eglCreateWindowSurface" }
 		check(EGL14.eglMakeCurrent(display, window, window, context)) { "eglMakeCurrent" }
 		EGL14.eglSwapInterval(display, 0)
 
-		pOes = program(FS_OES); pLuma4 = program(FS_LUMA4); pCopy = program(FS_COPY)
+		pOes = program(FS_OES); pLuma4 = program(FS_LUMA4); pCopy = program(FS_COPY); pDeblock = program(FS_DEBLOCK)
 		pFlow = program(FS_FLOW); pSmooth = program(FS_SMOOTH); pInterp = program(FS_INTERP)
 		pPresent = program(FS_PRESENT); pMedian = program(FS_MEDIAN)
 		pFsrPrep = program(FS_FSR_PREP); pFsrEasu = program(FS_FSR_EASU); pFsrRcas = program(FS_FSR_RCAS)
@@ -840,6 +919,7 @@ void main() {
 		medTmp = tex(l1w, l1h, GL_RG16F, GL_RG, GL_HALF_FLOAT)
 		midTex = tex(vw, vh, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
 		fsrPrepTex = tex(vw, vh, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
+		deblockTmp = tex(vw, vh, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
 		bwdS = tex(l1w, l1h, GL_RG16F, GL_RG, GL_HALF_FLOAT)
 		thumbTex = tex(thumbW, thumbH, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
 		ambTex = tex(AMB_W, AMB_H, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
@@ -982,9 +1062,23 @@ void main() {
 		}.start()
 	}
 
+	/** Solo pruebas: esperar a la GPU en cada presentación y medir cuánto tarda (media en [avgPresentMs]). */
+	@Volatile var measureGpu = false
+	@Volatile var avgPresentMs = 0.0; private set
+	private var presentSamples = 0
+
 	private fun present(frameTex: Int) {
-		// Lado a lado (cine) va siempre 1:1 por ojo; el escalado FSR es solo para la ventana 2D grande
-		if (!sbs && outW > vw * 1.1f) presentFsr(frameTex) else presentDirect(frameTex)
+		val t0 = if (measureGpu) { glFinish(); System.nanoTime() } else 0L
+		// FSR cuando la salida (por ojo, en lado a lado) es claramente mayor que el vídeo:
+		// ventana 2D grande, o pantalla de cine a 1440p/4K por ojo (ajuste «Resolución de la pantalla de cine»)
+		val eyeOutW = if (sbs) outW / 2 else outW
+		if (eyeOutW > vw * 1.1f) presentFsr(frameTex) else presentDirect(frameTex)
+		if (measureGpu) {
+			glFinish()
+			val ms = (System.nanoTime() - t0) / 1e6
+			presentSamples++
+			avgPresentMs += (ms - avgPresentMs) / presentSamples
+		}
 		if (captureRemaining > 0) captureIfRequested(frameTex)
 		EGL14.eglSwapBuffers(display, window)
 		totalPresented++
@@ -1049,12 +1143,12 @@ void main() {
 		if (!stereo) depthFresh = true
 	}
 
-	/** 3D: estima la profundidad de la imagen ya procesada (monoTex) y pinta una vista por ojo. */
-	private fun presentStereo() {
+	/** 3D: estima la profundidad de la imagen ya procesada ([src]) y pinta una vista por ojo. */
+	private fun presentStereo(src: Int = monoTex) {
 		// 1) profundidad nueva mezclada con la anterior (sin parpadeos), luego desenfocada
 		val prev = depthEma[depthEmaIdx]; val cur = depthEma[1 - depthEmaIdx]; depthEmaIdx = 1 - depthEmaIdx
 		glUseProgram(pDepth); target(cur, DEPTH_W, DEPTH_H)
-		bind(pDepth, 0, "src", monoTex); bind(pDepth, 1, "prev", prev)
+		bind(pDepth, 0, "src", src); bind(pDepth, 1, "prev", prev)
 		glUniform2f(glGetUniformLocation(pDepth, "cell"), 1f / DEPTH_W, 1f / DEPTH_H)
 		glUniform1f(glGetUniformLocation(pDepth, "imageUpIsY"), if (flipY) 0f else 1f)
 		glUniform1f(glGetUniformLocation(pDepth, "blend"), if (depthFresh) 1f else 0.12f)
@@ -1068,7 +1162,7 @@ void main() {
 		val maxDisparityM = if (stereoLevel >= 2) 0.045f else 0.025f
 		val shift = maxDisparityM / (2f * 0.8f * screenWidthM.coerceAtLeast(1f))
 		toWindow()
-		glUseProgram(pStereo); bind(pStereo, 0, "src", monoTex); bind(pStereo, 1, "depth", depthTex)
+		glUseProgram(pStereo); bind(pStereo, 0, "src", src); bind(pStereo, 1, "depth", depthTex)
 		val eyeW = outW / 2
 		glViewport(0, 0, eyeW, outH)
 		glUniform1f(glGetUniformLocation(pStereo, "shift"), shift); draw()          // ojo izquierdo
@@ -1076,16 +1170,22 @@ void main() {
 		glUniform1f(glGetUniformLocation(pStereo, "shift"), -shift); draw()         // ojo derecho
 	}
 
-	/** Modo cine: AMD FSR 1.0 completo (preparación → EASU → RCAS). */
+	private fun freeTex(t: Int) {
+		if (t == 0) return
+		fbos.remove(t)?.let { glDeleteFramebuffers(1, intArrayOf(it), 0) }
+		glDeleteTextures(1, intArrayOf(t), 0)
+	}
+
+	/** AMD FSR 1.0 completo (preparación → EASU → RCAS). En lado a lado (cine) se escala un ojo y se pinta en los dos. */
 	private fun presentFsr(frameTex: Int) {
-		if (fsrUpW != outW || fsrUpH != outH) {
-			if (fsrUpTex != 0) {
-				fbos.remove(fsrUpTex)?.let { glDeleteFramebuffers(1, intArrayOf(it), 0) }
-				glDeleteTextures(1, intArrayOf(fsrUpTex), 0)
-			}
-			fsrUpTex = tex(outW, outH, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
-			fsrUpW = outW; fsrUpH = outH
+		val eyeW = if (sbs) outW / 2 else outW
+		val stereo = sbs && stereoLevel > 0
+		if (fsrUpW != eyeW || fsrUpH != outH) {
+			freeTex(fsrUpTex); freeTex(fsrSharpTex); fsrSharpTex = 0
+			fsrUpTex = tex(eyeW, outH, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
+			fsrUpW = eyeW; fsrUpH = outH
 		}
+		if (stereo && fsrSharpTex == 0) fsrSharpTex = tex(eyeW, outH, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
 		// 1) limpieza + color a la resolución del vídeo
 		buildAdapt(frameTex)
 		glUseProgram(pFsrPrep); target(fsrPrepTex, vw, vh); bind(pFsrPrep, 0, "src", frameTex)
@@ -1093,17 +1193,31 @@ void main() {
 		glUniform1f(glGetUniformLocation(pFsrPrep, "sharp"), sharpLevel * 0.5f)
 		draw()
 		// 2) EASU: escalado con reconstrucción de bordes
-		glUseProgram(pFsrEasu); target(fsrUpTex, outW, outH); bind(pFsrEasu, 0, "src", fsrPrepTex)
+		glUseProgram(pFsrEasu); target(fsrUpTex, eyeW, outH); bind(pFsrEasu, 0, "src", fsrPrepTex)
 		glUniform2f(glGetUniformLocation(pFsrEasu, "srcSize"), vw.toFloat(), vh.toFloat())
 		draw()
-		// 3) RCAS: nitidez robusta a la resolución final, directo a la pantalla
-		toWindow()
+		// 3) RCAS: nitidez robusta a la resolución final
 		glUseProgram(pFsrRcas); bind(pFsrRcas, 0, "src", fsrUpTex)
 		// Nitidez: no / media (0,5 paradas) / alta (0 paradas = máximo de AMD)
 		val sharpness = when (sharpLevel) { 0 -> 0f; 1 -> 0.7071f; else -> 1f }
 		glUniform1f(glGetUniformLocation(pFsrRcas, "sharpness"), sharpness)
 		glUniform1f(glGetUniformLocation(pFsrRcas, "flipY"), if (flipY) 1f else 0f)
-		draw()
+		val origin = glGetUniformLocation(pFsrRcas, "origin")
+		glUniform2f(origin, 0f, 0f)
+		when {
+			stereo -> {
+				// imagen final de un ojo (ya girada, como monoTex) → profundidad y una vista por ojo
+				target(fsrSharpTex, eyeW, outH); draw()
+				presentStereo(fsrSharpTex)
+			}
+			sbs -> {
+				toWindow()
+				glViewport(0, 0, eyeW, outH); draw()
+				glViewport(eyeW, 0, eyeW, outH); glUniform2f(origin, eyeW.toFloat(), 0f); draw()
+			}
+			else -> { toWindow(); draw() }
+		}
+		if (!stereo) depthFresh = true
 	}
 
 	private fun computeFlows() {
@@ -1306,7 +1420,9 @@ void main() {
 			surfaceTexture.getTransformMatrix(stMatrix)
 			nDecoded++
 			val staging = slots[stagingIdx]
-			glUseProgram(pOes); target(staging.frame, vw, vh)
+			// con la limpieza activada, el fotograma pasa antes por el filtro antibloques (decodificado → deblockTmp → slot)
+			val deblock = debandLevel > 0 && deblockEnabled
+			glUseProgram(pOes); target(if (deblock) deblockTmp else staging.frame, vw, vh)
 			glActiveTexture(GL_TEXTURE0); glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
 			glUniform1i(glGetUniformLocation(pOes, "src"), 0)
 			glUniformMatrix4fv(glGetUniformLocation(pOes, "st"), 1, false, stMatrix, 0)
@@ -1318,6 +1434,12 @@ void main() {
 			glUniform1i(glGetUniformLocation(pOes, "hdr"), hdrMode)
 			glUniform1f(glGetUniformLocation(pOes, "refWhite"), hdrRefWhite)
 			draw()
+			if (deblock) {
+				glUseProgram(pDeblock); target(staging.frame, vw, vh); bind(pDeblock, 0, "src", deblockTmp)
+				glUniform1f(glGetUniformLocation(pDeblock, "strength"), debandLevel * 0.5f)
+				glUniform1f(glGetUniformLocation(pDeblock, "expandRange"), if (rangeExpanded) 1f else 0f)
+				draw()
+			}
 			if (ambientEnabled && nDecoded % 4 == 0) sampleAmbient(staging.frame)
 
 			if (!interpolate) {

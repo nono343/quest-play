@@ -1,4 +1,4 @@
-// Quest Play – menú «Cine» dentro de la VR, sin salir del juego: fondo, forma, tamaño y distancia de la pantalla.
+// Quest Play – menú «Cine» dentro de la VR, sin salir del juego: fondo, forma, tamaño, distancia y resolución de la pantalla.
 // Se abre con Create + L3 (mando) o Menú + X (Touch). ↑↓ recorren la lista (el fondo cambia en directo);
 // en las filas de abajo, ←→ eligen la forma (curva / suave / plana), agrandan o achican y acercan o alejan.
 // ✕/A guarda, ○/B vuelve al fondo y la forma de antes (el tamaño y la distancia se guardan al momento).
@@ -20,19 +20,25 @@ class BackgroundMenu(
 	curve: Int,
 	/** Aplicar una forma de pantalla (en directo, también al cancelar) */
 	private val onCurve: (Int) -> Unit,
-	private val onClose: (saved: Boolean) -> Unit)
+	private val onClose: (saved: Boolean) -> Unit,
+	/** Resolución de la pantalla de cine: nombre actual y paso ←→ (se aplica al momento) */
+	private val resName: () -> String = { "" },
+	private val onRes: (Int) -> Unit = {})
 {
 	companion object
 	{
 		private val SHAPE_ROW = CinemaBackground.COUNT
 		private val SIZE_ROW = CinemaBackground.COUNT + 1
 		private val DIST_ROW = CinemaBackground.COUNT + 2
-		private val ROWS = CinemaBackground.COUNT + 3
-		/** Filas de fondos que caben en el panel de 1024x512 (con las tres de la pantalla debajo) */
-		private const val VISIBLE_ROWS = 7
+		private val RES_ROW = CinemaBackground.COUNT + 3
+		private val ROWS = CinemaBackground.COUNT + 4
+		/** Filas de fondos que caben en el panel de 1024x512 (con las cuatro de la pantalla debajo) */
+		private const val VISIBLE_ROWS = 6
 	}
 
 	var open = false; private set
+	/** La fila de resolución solo sale donde se puede cambiar (PlayStation; en Xbox no) */
+	private val hasRes get() = resName().isNotEmpty()
 	/** Forma de la pantalla elegida (0 curva, 1 suave, 2 plana) */
 	var curve = curve.coerceIn(0, 2); private set
 	private var sel = 0
@@ -56,6 +62,7 @@ class BackgroundMenu(
 		for(i in 0 until ROWS)
 		{
 			s = (s + d + ROWS) % ROWS
+			if(s == RES_ROW && !hasRes) continue
 			if(s >= SHAPE_ROW || bg.isSupported(s)) break
 		}
 		sel = s
@@ -70,6 +77,7 @@ class BackgroundMenu(
 			SHAPE_ROW -> { curve = (curve + d + 3) % 3; onCurve(curve) }
 			SIZE_ROW -> bg.resize(d)
 			DIST_ROW -> bg.move(d)
+			RES_ROW -> onRes(d)
 			else -> move(d)
 		}
 	}
@@ -171,7 +179,7 @@ class BackgroundMenu(
 			if(sel >= first + visible) first = sel - visible + 1
 		}
 		first = first.coerceIn(0, CinemaBackground.COUNT - visible)
-		val h = top + visible * rowH + 10f + 3 * rowH + 44f
+		val h = top + visible * rowH + 10f + (if(hasRes) 4 else 3) * rowH + 44f
 		c.drawRoundRect(RectF(0f, 0f, w, h), 26f, 26f, boxPaint)
 		c.drawText("Cine", 30f, 42f, titlePaint)
 		if(first > 0) c.drawText("▲", w - 56f, 42f, hintPaint)
@@ -195,6 +203,7 @@ class BackgroundMenu(
 		row(SHAPE_ROW, "Forma:  ◀  " + CinemaNative.CURVE_NAMES[curve] + "  ▶")
 		row(SIZE_ROW, "Tamaño:  ◀  %.1f m de ancho (%d %%)  ▶".format(g[0], (bg.scale * 100f).roundToInt()))
 		row(DIST_ROW, "Distancia:  ◀  %.1f m (%d %%)  ▶".format(g[1], (bg.push * 100f).roundToInt()))
+		if(hasRes) row(RES_ROW, "Resolución:  ◀  " + resName() + "  ▶")
 		c.drawText("↑↓ elegir · ←→ cambiar · ✕/A guardar · ○/B cancelar", 30f, y + 30f, hintPaint)
 	}
 }

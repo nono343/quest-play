@@ -11,6 +11,16 @@
         <item>1</item>
         <item>2</item>
     </string-array>
+    <string-array name="quest_cinema_res_names">
+        <item>1080p por ojo (1:1, sin escalar)</item>
+        <item>1440p por ojo (FSR)</item>
+        <item>4K por ojo (FSR, más batería)</item>
+    </string-array>
+    <string-array name="quest_cinema_res_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
     <string-array name="quest_cinema_curve_names">
         <item>Curva</item>
         <item>Curva suave</item>

@@ -94,7 +94,8 @@ class HomeActivity : AppCompatActivity() {
 		if(intent.getBooleanExtra("hdr_test", false))
 			com.metallic.chiaki.cinema.FsrSelfTest.dumpHdr(applicationContext)
 		if(intent.hasExtra("stereo_test"))
-			com.metallic.chiaki.cinema.FsrSelfTest.dumpStereo(applicationContext, intent.getIntExtra("stereo_test", 2))
+			com.metallic.chiaki.cinema.FsrSelfTest.dumpStereo(applicationContext, intent.getIntExtra("stereo_test", 2),
+				intent.getIntExtra("eye_w", 1920), intent.getIntExtra("eye_h", 1080), intent.getBooleanExtra("retarget", false))
 		// Prueba desde el PC (adb): conectar sin tocar nada a la PS5 registrada.
 		//   --es auto_play cinema|window --es host <IP> [--es codec h264|h265|h265_hdr] [--ei stereo 0..2]
 		intent.getStringExtra("auto_play")?.let { mode ->
@@ -114,7 +115,8 @@ class HomeActivity : AppCompatActivity() {
 		}
 		if(intent.getBooleanExtra("fsr_dump", false))
 			com.metallic.chiaki.cinema.FsrSelfTest.dump(applicationContext, intent.getIntExtra("sharp", 1),
-				intent.getIntExtra("deband", 1), intent.getIntExtra("shadow", 0), intent.getIntExtra("pan", 0))
+				intent.getIntExtra("deband", 1), intent.getIntExtra("shadow", 0), intent.getIntExtra("pan", 0),
+				intent.getBooleanExtra("deblock", true))
 
 		lifecycleScope.launch {
 			VeyraImport.run(applicationContext)?.let {

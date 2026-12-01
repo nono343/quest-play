@@ -21,6 +21,10 @@ object CinemaNative
 	@JvmStatic external fun setRumble(ptr: Long, left: Float, right: Float)
 	@JvmStatic external fun state(ptr: Long): Int
 	@JvmStatic external fun videoSurface(ptr: Long): Surface?
+	/** Cambiar el tamaño de la pantalla de cine en marcha: pedir → esperar [pendingVideoSurface] → pintar ahí → [commitVideo]. */
+	@JvmStatic external fun resizeVideo(ptr: Long, width: Int, height: Int)
+	@JvmStatic external fun pendingVideoSurface(ptr: Long): Surface?
+	@JvmStatic external fun commitVideo(ptr: Long)
 	@JvmStatic external fun hudSurface(ptr: Long): Surface?
 	@JvmStatic external fun refreshRate(ptr: Long): Float
 	@JvmStatic external fun setScreen(ptr: Long, widthMeters: Float, radiusMeters: Float)

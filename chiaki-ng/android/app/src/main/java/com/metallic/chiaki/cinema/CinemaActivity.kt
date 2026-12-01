@@ -43,6 +43,7 @@ class CinemaActivity : AppCompatActivity()
 		// y que las gafas lo reduzcan otra vez creaba un muaré en rejilla. 1:1 + CAS es lo más nítido.
 		const val CINEMA_W = 1920
 		const val CINEMA_H = 1080
+		val CINEMA_RES_NAMES = arrayOf("1080p por ojo (1:1)", "1440p por ojo (FSR)", "4K por ojo (FSR)")
 		private const val RP_IN_USE = 4   // CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_IN_USE
 		private const val USER_SELECT = "LOGIN_USER_SELECT"   // ctrl.c: la PS5 rechazó el inicio de sesión
 	}
@@ -59,6 +60,13 @@ class CinemaActivity : AppCompatActivity()
 	private var messageUntil = 0L
 	private var finishing = false
 	private var retries = 0
+	// tamaño por ojo de la pantalla de cine (1080p 1:1, o 1440p/4K con FSR, según Ajustes)
+	private var cinemaW = CINEMA_W
+	private var cinemaH = CINEMA_H
+	// cambio de resolución en marcha: pedido a OpenXR y, cuando llega la superficie nueva, se pinta en ella
+	private var resChanging = false
+	private var resRetargeting = false
+	private var resTarget = CINEMA_W to CINEMA_H
 	private var userSelectRetries = 0
 	private val handler = Handler(Looper.getMainLooper())
 
@@ -107,6 +115,30 @@ class CinemaActivity : AppCompatActivity()
 					} }
 					handler.post(poll)
 				}
+				// --ez res_test true: cambiar la pantalla de vídeo en marcha a 1440p, 4K y vuelta a 1080p
+				if(intent.getBooleanExtra("res_test", false))
+				{
+					val sizes = listOf(2560 to 1440, 3840 to 2160, 1920 to 1080)
+					var step = 0
+					var asked = false
+					val poll = object : Runnable { override fun run() {
+						if(step >= sizes.size) return
+						if(CinemaNative.state(xr) == CinemaNative.READY)
+						{
+							val (w, h) = sizes[step]
+							if(!asked) { CinemaNative.resizeVideo(xr, w, h); asked = true }
+							else CinemaNative.pendingVideoSurface(xr)?.let { s ->
+								FsrSelfTest.feed(s, 1)
+								CinemaNative.commitVideo(xr)
+								android.util.Log.i("QuestPlayXR", "res_test: pantalla cambiada a ${w}x$h")
+								step++; asked = false
+								handler.postDelayed(this, 2000); return
+							}
+						}
+						handler.postDelayed(this, 50)
+					} }
+					handler.postDelayed(poll, 2000)
+				}
 				handler.postDelayed({ finish() }, intent.getIntExtra("seconds", 12) * 1000L)
 				return
 			}
@@ -125,12 +157,16 @@ class CinemaActivity : AppCompatActivity()
 
 		// Pantalla de cine a la resolución nativa del vídeo (1:1 en la vista), con nitidez CAS y el filtro de enfoque de Meta
 		// Lado a lado: una mitad por ojo (con el 3D apagado, las dos mitades son iguales)
-		xr = CinemaNative.create(this, CINEMA_W * 2, CINEMA_H, true)
+		val (eyeW, eyeH) = prefs.cinemaEyeSize
+		cinemaW = eyeW; cinemaH = eyeH
+		xr = CinemaNative.create(this, eyeW * 2, eyeH, true)
 		background = CinemaBackground(xr, prefs.cinemaBackground, CinemaBackground.sceneDir(this), prefs).apply {
 			onAmbientChanged = { on -> viewModel.session.ambientLight = on }
 		}
 		CinemaNative.setCurve(xr, prefs.cinemaCurve)
-		menu = BackgroundMenu(background!!, prefs.cinemaCurve, { CinemaNative.setCurve(xr, it) }, ::onMenuClosed)
+		menu = BackgroundMenu(background!!, prefs.cinemaCurve, { CinemaNative.setCurve(xr, it) }, ::onMenuClosed,
+			resName = { CINEMA_RES_NAMES[prefs.cinemaRes] },
+			onRes = { d -> setCinemaRes((prefs.cinemaRes + d + 3) % 3) })
 		CinemaNative.setTouchGamepad(xr, prefs.touchGamepad)
 		applyScreen()
 		showMessage("Conectando con la PS5…")
@@ -221,10 +257,11 @@ class CinemaActivity : AppCompatActivity()
 			{
 				CinemaNative.ERROR -> { endWith("El modo cine no está disponible en este dispositivo"); return }
 				CinemaNative.ENDED -> { if(!finishing) { finishing = true; finish() }; return }
-				CinemaNative.READY -> if(!attached)
+				CinemaNative.READY -> if(resChanging) pollResChange()
+				else if(!attached)
 				{
 					CinemaNative.videoSurface(xr)?.let { s ->
-						viewModel.session.attachOutput(s, CINEMA_W * 2, CINEMA_H, flipY = true, sbs = true)
+						viewModel.session.attachOutput(s, cinemaW * 2, cinemaH, flipY = true, sbs = true)
 						attached = true
 					}
 					hud = CinemaNative.hudSurface(xr)
@@ -517,6 +554,41 @@ class CinemaActivity : AppCompatActivity()
 		viewModel.session.stereoLevel = l; prefs.stereoLevel = l
 		showMessage("3D: " + arrayOf("desactivado", "suave", "intenso")[l])
 	}
+	private fun nextCinemaRes() = combo { setCinemaRes((prefs.cinemaRes + 1) % 3) }
+
+	/** Resolución por ojo de la pantalla de cine (0 = 1080p 1:1, 1 = 1440p, 2 = 4K), sin salir del juego. */
+	private fun setCinemaRes(r: Int)
+	{
+		if(!::viewModel.isInitialized) return
+		if(resChanging) { showMessage("Cambiando la resolución…"); return }
+		prefs.cinemaRes = r
+		val size = prefs.cinemaEyeSize
+		if(size.first == cinemaW && size.second == cinemaH) { showMessage("Pantalla de cine: " + CINEMA_RES_NAMES[prefs.cinemaRes]); return }
+		resChanging = true
+		resTarget = size
+		CinemaNative.resizeVideo(xr, size.first * 2, size.second)
+		showMessage("Pantalla de cine: " + CINEMA_RES_NAMES[prefs.cinemaRes] + "…")
+	}
+
+	/** Llamado en cada vuelta del bucle mientras cambia la resolución. */
+	private fun pollResChange()
+	{
+		if(resRetargeting) return
+		val s = CinemaNative.pendingVideoSurface(xr) ?: return
+		val (w, h) = resTarget
+		fun finish(ok: Boolean)
+		{
+			CinemaNative.commitVideo(xr)
+			cinemaW = w; cinemaH = h
+			resChanging = false; resRetargeting = false
+			showMessage(if(ok) "Pantalla de cine: " + CINEMA_RES_NAMES[prefs.cinemaRes] else "No se pudo cambiar la resolución")
+		}
+		resRetargeting = true
+		// Sin vídeo todavía (conectando): basta con cambiar de pantalla; se enganchará a la nueva
+		if(!attached || !viewModel.session.retargetOutput(s, w * 2, h) { ok -> handler.post { finish(ok) } })
+			finish(true)
+	}
+
 	private fun openMenu() = combo {
 		val m = menu ?: return@combo
 		if(m.open) return@combo
@@ -600,6 +672,7 @@ class CinemaActivity : AppCompatActivity()
 				KeyEvent.KEYCODE_BUTTON_R2 -> { { moveScreen(+1) } }
 				KeyEvent.KEYCODE_BUTTON_THUMBL -> ::openMenu
 				KeyEvent.KEYCODE_BUTTON_THUMBR -> ::resetScreen
+				KeyEvent.KEYCODE_BUTTON_START -> ::nextCinemaRes
 				else -> null
 			}
 			if(action != null)

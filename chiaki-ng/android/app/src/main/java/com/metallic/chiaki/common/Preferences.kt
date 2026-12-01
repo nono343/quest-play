@@ -107,6 +107,12 @@ class Preferences(context: Context)
 		sharedPreferences.edit().putString("quest_cinema_adjust_$key", "%.2f,%.2f".format(java.util.Locale.ROOT, scale, push)).apply()
 	}
 	/** Forma de la pantalla de cine: 0 curva, 1 suave, 2 plana. Texto para la lista de Ajustes. */
+	/** Tamaño por ojo de la pantalla de cine: 0 = 1080p (1:1), 1 = 1440p, 2 = 2160p (estos dos con FSR). */
+	var cinemaRes
+		get() = sharedPreferences.getString("quest_cinema_res", "0")?.toIntOrNull()?.coerceIn(0, 2) ?: 0
+		set(value) { sharedPreferences.edit().putString("quest_cinema_res", value.coerceIn(0, 2).toString()).apply() }
+	val cinemaEyeSize get() = when(cinemaRes) { 1 -> 2560 to 1440; 2 -> 3840 to 2160; else -> 1920 to 1080 }
+
 	var cinemaCurve
 		get() = sharedPreferences.getString("quest_cinema_curve", "0")?.toIntOrNull()?.coerceIn(0, 2) ?: 0
 		set(value) { sharedPreferences.edit().putString("quest_cinema_curve", value.coerceIn(0, 2).toString()).apply() }
