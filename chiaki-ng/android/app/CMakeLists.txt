@@ -15,6 +15,7 @@ add_library(chiaki-jni SHARED
         src/main/cpp/audio-output.cpp
         src/main/cpp/circular-fifo.hpp
         src/main/cpp/cinema-xr.c
+        src/main/cpp/cinema-room.c
         src/main/cpp/psn-remote.c)
 target_link_libraries(chiaki-jni chiaki-lib)
 

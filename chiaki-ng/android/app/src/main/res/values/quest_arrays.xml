@@ -11,6 +11,37 @@
         <item>1</item>
         <item>2</item>
     </string-array>
+    <string-array name="quest_cinema_curve_names">
+        <item>Curva</item>
+        <item>Curva suave</item>
+        <item>Plana</item>
+    </string-array>
+    <string-array name="quest_cinema_curve_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
+    <!-- Mismo orden que CinemaBackground.STYLES -->
+    <string-array name="quest_cinema_background_names">
+        <item>Negro</item>
+        <item>Tu sala (passthrough)</item>
+        <item>Tu sala en penumbra</item>
+        <item>Sala de cine</item>
+        <item>Espacio</item>
+        <item>Atardecer</item>
+        <item>Neón tropical</item>
+        <item>Luz ambiente del juego</item>
+    </string-array>
+    <string-array name="quest_cinema_background_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+        <item>6</item>
+        <item>7</item>
+    </string-array>
     <string-array name="quest_cinema_distance_names">
         <item>Cerca: ocupa 77°, 1:1 (la más nítida)</item>
         <item>Media: ocupa 66°</item>

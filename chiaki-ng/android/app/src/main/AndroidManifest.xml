@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Quest Play: app híbrida (ventanas 2D + modo cine VR) -->
     <uses-feature android:name="android.hardware.vr.headtracking" android:required="false" android:version="1" />
+    <!-- Quest Play: fondo «tu sala» del modo cine (cámaras en color, XR_FB_passthrough) -->
+    <uses-feature android:name="com.oculus.feature.PASSTHROUGH" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />

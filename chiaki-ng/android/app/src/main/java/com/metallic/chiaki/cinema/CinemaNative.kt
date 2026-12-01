@@ -25,5 +25,26 @@ object CinemaNative
 	@JvmStatic external fun refreshRate(ptr: Long): Float
 	@JvmStatic external fun setScreen(ptr: Long, widthMeters: Float, radiusMeters: Float)
 	@JvmStatic external fun setHudVisible(ptr: Long, visible: Boolean)
+	/** Forma de la pantalla: 0 curva, 1 suave, 2 plana (ocupan el mismo ángulo de visión). */
+	@JvmStatic external fun setCurve(ptr: Long, curve: Int)
+	val CURVE_NAMES = arrayOf("curva", "curva suave", "plana")
+	/** Lo que hay detrás de la pantalla (lo gestiona [CinemaBackground]). */
+	const val BG_BLACK = 0
+	const val BG_PASSTHROUGH = 1
+	const val BG_ENVIRONMENT = 2
+	const val BG_ROOM3D = 3
+	const val SUPPORT_PASSTHROUGH = 1
+	const val SUPPORT_ENVIRONMENT = 2
+	const val SUPPORT_ROOM3D = 4
+	/** Color de la imagen (sRGB 0..1; izquierda, centro, derecha: 9 valores) que ilumina la sala 3D. */
+	@JvmStatic external fun setScreenLight(ptr: Long, rgb: FloatArray)
+	/** Depuración: guardar lo que ve el ojo izquierdo en la sala 3D (RGBA crudo con cabecera «ancho alto\n»). */
+	@JvmStatic external fun captureRoom(ptr: Long, path: String)
+	/** Superficie del fondo 360° (equirectangular 2:1); null si las gafas no lo admiten. */
+	@JvmStatic external fun environmentSurface(ptr: Long): Surface?
+	/** Bits SUPPORT_*; válido cuando el estado es READY. */
+	@JvmStatic external fun backgroundSupport(ptr: Long): Int
+	/** @param opacity solo para el passthrough: 1 = la sala tal cual, menos = más oscura */
+	@JvmStatic external fun setBackground(ptr: Long, kind: Int, opacity: Float)
 	@JvmStatic external fun destroy(ptr: Long)
 }

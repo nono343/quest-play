@@ -92,6 +92,14 @@ class Preferences(context: Context)
 	var cinemaDistance
 		get() = sharedPreferences.getString("quest_cinema_distance", "0")?.toIntOrNull()?.coerceIn(0, 3) ?: 0
 		set(value) { sharedPreferences.edit().putString("quest_cinema_distance", value.coerceIn(0, 3).toString()).apply() }
+	/** Forma de la pantalla de cine: 0 curva, 1 suave, 2 plana. Texto para la lista de Ajustes. */
+	var cinemaCurve
+		get() = sharedPreferences.getString("quest_cinema_curve", "0")?.toIntOrNull()?.coerceIn(0, 2) ?: 0
+		set(value) { sharedPreferences.edit().putString("quest_cinema_curve", value.coerceIn(0, 2).toString()).apply() }
+	/** Fondo del modo cine (ver CinemaBackground.STYLES). Texto para la lista de Ajustes. */
+	var cinemaBackground
+		get() = sharedPreferences.getString("quest_cinema_background", "0")?.toIntOrNull()?.coerceIn(0, 7) ?: 0
+		set(value) { sharedPreferences.edit().putString("quest_cinema_background", value.coerceIn(0, 7).toString()).apply() }
 	var debandLevel
 		get() = sharedPreferences.getInt("quest_deband_level", 1)
 		set(value) { sharedPreferences.edit().putInt("quest_deband_level", value).apply() }

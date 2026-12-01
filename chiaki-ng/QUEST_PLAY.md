@@ -56,6 +56,8 @@ En la pantalla de inicio elige **PlayStation 5** o **Xbox**.
 | Ajuste | Por defecto | Qué hace |
 |---|---|---|
 | Modo cine | Activado | Pantalla curva en VR a 120 Hz. Desactivado: ventana 2D |
+| Forma de la pantalla (modo cine) | Curva | Curva, curva suave (la mitad de curvatura) o plana. Ocupan el mismo ángulo de visión; la plana es una capa rectangular del sistema |
+| Fondo (modo cine) | Negro | Lo que se ve alrededor de la pantalla: negro, tu sala (passthrough, normal o en penumbra), sala de cine, espacio, atardecer, neón tropical o luz ambiente (las paredes toman el color de la imagen del juego). Los entornos 360° los pinta `cinema/CinemaBackground.kt` y van en una capa equirectangular a distancia infinita, debajo de la pantalla |
 | Fluidez 60 fps (experimental) | Desactivado | Interpolación de fotogramas para juegos a 30 fps |
 | Contador | Desactivado | Fotogramas, Hz y latencia |
 | PIN de inicio de sesión | — | 4 dígitos. Se envía solo si la PS5 lo pide |
@@ -75,6 +77,7 @@ Mantén **Create** (Share en DualShock 4, Vista en Xbox) y pulsa otro botón. Es
 | L1 / R1 | Tamaño de la pantalla de cine (solo modo cine) |
 | □ / X | Guardar 6 fotogramas para analizarlos en el PC (solo modo cine) |
 | ○ / B | 3D: no → suave → intenso (solo modo cine) |
+| L3 | Menú «Cine» (solo modo cine; también con Xbox): ↑↓ fondo (cambia en directo), ←→ en «Pantalla» curva/suave/plana, ✕ guardar, ○ cancelar |
 
 ### Mandos Touch (modo cine, PS5/PS4)
 
@@ -88,6 +91,7 @@ Mantén **Create** (Share en DualShock 4, Vista en Xbox) y pulsa otro botón. Es
 | Menú mantenido + stick izq. | Cruceta |
 | Menú + A · B · Y | Panel táctil · Create · PS |
 | Menú + gatillo der. · izq. | 3D · panel de estadísticas |
+| Menú + X | Menú «Cine»: stick ↑↓ fondo, ←→ forma de la pantalla, A guardar, B cancelar |
 
 Se puede desactivar en *Ajustes → Mandos Touch como mando de PlayStation*. Si hay un DualSense conectado, los dos funcionan a la vez. La vibración del juego llega a los Touch (y al mando Bluetooth) si está activada *Ajustes → Vibración*.
 

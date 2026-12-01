@@ -54,6 +54,8 @@ class CinemaActivity : AppCompatActivity()
 	private lateinit var viewModel: StreamViewModel
 	private lateinit var prefs: Preferences
 	private var xr = 0L
+	private var background: CinemaBackground? = null
+	private var menu: BackgroundMenu? = null
 	private var attached = false
 	private var hud: Surface? = null
 	private var hudMode = 0   // 0 solo Hz · 1 estadísticas · 2 oculto
@@ -76,6 +78,31 @@ class CinemaActivity : AppCompatActivity()
 			if(intent.getBooleanExtra("xr_test", false))
 			{
 				xr = CinemaNative.create(this, CINEMA_W, CINEMA_H, false)
+				// --ei bg N: probar un fondo (ver CinemaBackground); --ei bg_next_ms M: pasar al siguiente cada M ms
+				if(intent.hasExtra("bg"))
+				{
+					val bg = CinemaBackground(xr, intent.getIntExtra("bg", 0))
+					background = bg
+					val curve = intent.getIntExtra("curve", 0)
+					CinemaNative.setCurve(xr, curve)
+					menu = BackgroundMenu(bg, curve, { CinemaNative.setCurve(xr, it) }, ::onMenuClosed)
+					val stepMs = intent.getIntExtra("bg_next_ms", 0)
+					var nextAt = SystemClock.elapsedRealtime() + stepMs
+					val poll = object : Runnable { override fun run() {
+						if(CinemaNative.state(xr) == CinemaNative.READY)
+						{
+							bg.onReady(); bg.tick()
+							checkRoomCapture()
+							// el menú también se puede probar aquí: L3 o Select (mando) · X (Touch)
+							if(hud == null) hud = CinemaNative.hudSurface(xr)
+							val now = SystemClock.elapsedRealtime()
+							if(now - lastHudDraw >= 500) { lastHudDraw = now; drawHud() }
+							if(stepMs > 0 && SystemClock.elapsedRealtime() >= nextAt) { nextAt += stepMs; android.util.Log.i("QuestPlayXR", "fondo: " + bg.next()) }
+						}
+						handler.postDelayed(this, 50)
+					} }
+					handler.post(poll)
+				}
 				// Con «pattern», pintar la imagen de prueba en la pantalla de cine en cuanto exista
 				if(intent.getBooleanExtra("pattern", false))
 				{
@@ -106,6 +133,11 @@ class CinemaActivity : AppCompatActivity()
 		// Pantalla de cine a la resolución nativa del vídeo (1:1 en la vista), con nitidez CAS y el filtro de enfoque de Meta
 		// Lado a lado: una mitad por ojo (con el 3D apagado, las dos mitades son iguales)
 		xr = CinemaNative.create(this, CINEMA_W * 2, CINEMA_H, true)
+		background = CinemaBackground(xr, prefs.cinemaBackground).apply {
+			onAmbientChanged = { on -> viewModel.session.ambientLight = on }
+		}
+		CinemaNative.setCurve(xr, prefs.cinemaCurve)
+		menu = BackgroundMenu(background!!, prefs.cinemaCurve, { CinemaNative.setCurve(xr, it) }, ::onMenuClosed)
 		CinemaNative.setTouchGamepad(xr, prefs.touchGamepad)
 		applyScreen()
 		showMessage("Conectando con la PS5…")
@@ -203,8 +235,11 @@ class CinemaActivity : AppCompatActivity()
 						attached = true
 					}
 					hud = CinemaNative.hudSurface(xr)
+					background?.let { it.onReady(); if(it.unavailable) showMessage("Fondo «${CinemaBackground.NAMES[it.style]}» no disponible en estas gafas", 4000) }
 				}
 			}
+			background?.tick()
+			checkRoomCapture()
 			val now = SystemClock.elapsedRealtime()
 			if(::viewModel.isInitialized) viewModel.session.displayHz = CinemaNative.refreshRate(xr)
 			if(now - lastHudDraw >= 500) { lastHudDraw = now; drawHud() }
@@ -234,6 +269,17 @@ class CinemaActivity : AppCompatActivity()
 		}
 	}
 
+	/** Depuración desde el PC: files/room_capture → guarda la vista de la sala 3D en files/room.rgba */
+	private var lastRoomCheck = 0L
+	private fun checkRoomCapture()
+	{
+		val now = SystemClock.elapsedRealtime()
+		if(now - lastRoomCheck < 500) return
+		lastRoomCheck = now
+		val flag = java.io.File(filesDir, "room_capture")
+		if(flag.exists()) { flag.delete(); CinemaNative.captureRoom(xr, java.io.File(filesDir, "room.rgba").path) }
+	}
+
 	private fun showMessage(text: String, durationMs: Long = 2500)
 	{
 		message = text
@@ -260,7 +306,21 @@ class CinemaActivity : AppCompatActivity()
 		val msg = if(now < messageUntil) message else null
 		// Modos del panel: 0 solo Hz · 1 estadísticas completas · 2 oculto
 		val mode = hudMode
-		val stats = if(mode == 1) viewModel.session.overlayText() else null
+		val m = menu
+		if(m != null && m.open)
+		{
+			CinemaNative.setHudVisible(xr, true)
+			val canvas: Canvas = try { s.lockHardwareCanvas() } catch(e: Throwable) { return }
+			try
+			{
+				canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+				canvas.scale(1f, -1f, canvas.width / 2f, canvas.height / 2f)
+				m.draw(canvas)
+			}
+			finally { s.unlockCanvasAndPost(canvas) }
+			return
+		}
+		val stats = if(mode == 1 && ::viewModel.isInitialized) viewModel.session.overlayText() else null
 		val showHz = mode == 0
 		val visible = msg != null || stats != null || showHz
 		CinemaNative.setHudVisible(xr, visible)
@@ -331,7 +391,7 @@ class CinemaActivity : AppCompatActivity()
 	// ---------------------------------------------------------------- mandos Touch como DualSense
 	//   gatillos → L2/R2 · agarres → L1/R1 · A B X Y → ✕ ○ □ △ · sticks y sus clics → sticks, L3/R3
 	//   Menú pulsado solo → OPTIONS. Manteniendo Menú: stick izq. = cruceta, A = panel táctil,
-	//   B = Create, Y = PS, gatillo der. = 3D, gatillo izq. = panel de estadísticas, agarres = distancia.
+	//   B = Create, Y = PS, X = fondo, gatillo der. = 3D, gatillo izq. = panel de estadísticas, agarres = distancia.
 	private object Tb { const val A = 0; const val B = 1; const val X = 2; const val Y = 3; const val MENU = 4
 		const val LSTICK = 5; const val RSTICK = 6; const val LGRIP = 7; const val RGRIP = 8 }
 	private var fnUsed = false
@@ -343,7 +403,23 @@ class CinemaActivity : AppCompatActivity()
 	@Suppress("unused")
 	fun onXrGamepad(buttons: Int, lx: Float, ly: Float, rx: Float, ry: Float, l2: Float, r2: Float)
 	{
-		if(!::viewModel.isInitialized || finishing) return
+		if(finishing) return
+		// Menú de fondos abierto: los Touch lo manejan a él y el juego recibe el mando en reposo
+		if(menu?.open == true)
+		{
+			handler.post { menu?.let { if(it.open) { it.handleTouch(buttons, lx, ly, rx, ry); lastHudDraw = 0 } } }
+			if(::viewModel.isInitialized && prevTouchButtons != -1) viewModel.input.touchControllerState = com.metallic.chiaki.lib.ControllerState()
+			prevTouchButtons = -1   // al cerrar, nada cuenta como «recién pulsado» por error
+			return
+		}
+		if(prevTouchButtons == -1) prevTouchButtons = buttons
+		if(!::viewModel.isInitialized)
+		{
+			// modo prueba: X abre el menú
+			if(buttons and (1 shl Tb.X) != 0 && prevTouchButtons and (1 shl Tb.X) == 0) handler.post { openMenu() }
+			prevTouchButtons = buttons
+			return
+		}
 		fun on(bit: Int) = buttons and (1 shl bit) != 0
 		fun was(bit: Int) = prevTouchButtons and (1 shl bit) != 0
 		fun axis(v: Float) = (v.coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt().toShort()
@@ -369,8 +445,10 @@ class CinemaActivity : AppCompatActivity()
 			val gripL = on(Tb.LGRIP) && !was(Tb.LGRIP); val gripR = on(Tb.RGRIP) && !was(Tb.RGRIP)
 			if(gripL) handler.post { moveScreen(-1) }
 			if(gripR) handler.post { moveScreen(+1) }
+			// X = siguiente fondo
+			if(on(Tb.X) && !was(Tb.X)) handler.post { openMenu() }
 			prevFnL2 = fnL2; prevFnR2 = fnR2
-			if(b != 0U || fnL2 || fnR2 || on(Tb.LGRIP) || on(Tb.RGRIP)) fnUsed = true
+			if(b != 0U || fnL2 || fnR2 || on(Tb.LGRIP) || on(Tb.RGRIP) || on(Tb.X)) fnUsed = true
 			st.rightX = axis(rx); st.rightY = axis(-ry)
 		}
 		else
@@ -403,7 +481,7 @@ class CinemaActivity : AppCompatActivity()
 	}
 
 	// ---------------------------------------------------------------- mando: atajos con Create
-	//   ↑ fluidez · ↓ contador · → color · ← sombras · △ nitidez · ✕ limpieza · L1/R1 tamaño · L2/R2 distancia
+	//   ↑ fluidez · ↓ contador · → color · ← sombras · △ nitidez · ✕ limpieza · L1/R1 tamaño · L2/R2 distancia · L3 fondo
 	private var createHeld = false
 	private var comboUsed = false
 	private var createDownEvent: KeyEvent? = null
@@ -450,6 +528,19 @@ class CinemaActivity : AppCompatActivity()
 		viewModel.session.stereoLevel = l; prefs.stereoLevel = l
 		showMessage("3D: " + arrayOf("desactivado", "suave", "intenso")[l])
 	}
+	private fun openMenu() = combo {
+		val m = menu ?: return@combo
+		if(m.open) return@combo
+		m.show()
+		lastHudDraw = 0
+	}
+	private fun onMenuClosed(saved: Boolean)
+	{
+		val bg = background ?: return
+		val curve = menu?.curve ?: 0
+		if(saved && ::prefs.isInitialized) { prefs.cinemaBackground = bg.style; prefs.cinemaCurve = curve }
+		showMessage(if(saved) "Fondo: ${CinemaBackground.NAMES[bg.style]} · pantalla ${CinemaNative.CURVE_NAMES[curve]}" else "Sin cambios")
+	}
 	private fun nextDeband() = combo {
 		val l = (viewModel.session.debandLevel + 1) % 3
 		viewModel.session.debandLevel = l; prefs.debandLevel = l
@@ -475,7 +566,17 @@ class CinemaActivity : AppCompatActivity()
 
 	override fun dispatchKeyEvent(event: KeyEvent): Boolean
 	{
-		if(!::viewModel.isInitialized) return super.dispatchKeyEvent(event)
+		// Menú de fondos abierto: se queda con todo salvo Create (para no dejarlo «pulsado»)
+		menu?.let { m ->
+			if(m.open && event.keyCode != KeyEvent.KEYCODE_BUTTON_SELECT) { m.handleKey(event); lastHudDraw = 0; return true }
+		}
+		if(!::viewModel.isInitialized)
+		{
+			// modo prueba: L3 o Select abren el menú
+			if(event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+				(event.keyCode == KeyEvent.KEYCODE_BUTTON_THUMBL || event.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT)) { openMenu(); return true }
+			return super.dispatchKeyEvent(event)
+		}
 		if(event.keyCode == KeyEvent.KEYCODE_BACK && event.source and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD)
 			return super.dispatchKeyEvent(event)
 		if(event.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT)
@@ -510,6 +611,7 @@ class CinemaActivity : AppCompatActivity()
 				KeyEvent.KEYCODE_BUTTON_R1 -> { { resize(+1) } }
 				KeyEvent.KEYCODE_BUTTON_L2 -> { { moveScreen(-1) } }
 				KeyEvent.KEYCODE_BUTTON_R2 -> { { moveScreen(+1) } }
+				KeyEvent.KEYCODE_BUTTON_THUMBL -> ::openMenu
 				else -> null
 			}
 			if(action != null)
@@ -523,6 +625,7 @@ class CinemaActivity : AppCompatActivity()
 
 	override fun onGenericMotionEvent(event: MotionEvent): Boolean
 	{
+		menu?.let { m -> if(m.open) { m.handleMotion(event); lastHudDraw = 0; return true } }
 		if(!::viewModel.isInitialized) return super.onGenericMotionEvent(event)
 		val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
 		val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)

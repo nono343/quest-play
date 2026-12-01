@@ -21,6 +21,9 @@ class XboxCinemaActivity : XboxStreamActivity()
 	}
 
 	private var xr = 0L
+	private var background: com.metallic.chiaki.cinema.CinemaBackground? = null
+	private var ambient = false
+	private var menu: com.metallic.chiaki.cinema.BackgroundMenu? = null
 	private var attached = false
 	private var hud: Surface? = null
 	private var hudMode = 0          // 0 solo Hz · 1 estadísticas · 2 oculto
@@ -35,6 +38,16 @@ class XboxCinemaActivity : XboxStreamActivity()
 		hudMode = prefs.cinemaHudMode.coerceIn(0, 2)
 		sizeIndex = prefs.cinemaSize.coerceIn(0, SIZES.size - 1)
 		xr = CinemaNative.create(this, com.metallic.chiaki.cinema.CinemaActivity.CINEMA_W * 2, com.metallic.chiaki.cinema.CinemaActivity.CINEMA_H, true)
+		background = com.metallic.chiaki.cinema.CinemaBackground(xr, prefs.cinemaBackground).apply {
+			onAmbientChanged = { on -> ambient = on; if(hasSession) session.interpolator?.ambientEnabled = on }
+		}
+		CinemaNative.setCurve(xr, prefs.cinemaCurve)
+		menu = com.metallic.chiaki.cinema.BackgroundMenu(background!!, prefs.cinemaCurve, { CinemaNative.setCurve(xr, it) }) { saved ->
+			val bg = background!!
+			val curve = menu?.curve ?: 0
+			if(saved) { prefs.cinemaBackground = bg.style; prefs.cinemaCurve = curve }
+			notify(if(saved) "Fondo: ${com.metallic.chiaki.cinema.CinemaBackground.NAMES[bg.style]} · pantalla ${CinemaNative.CURVE_NAMES[curve]}" else "Sin cambios")
+		}
 		applyScreen()
 		handler.post(tick)
 	}
@@ -42,7 +55,29 @@ class XboxCinemaActivity : XboxStreamActivity()
 	override fun extraCombos(): Map<Int, () -> Unit> = mapOf(
 		KeyEvent.KEYCODE_BUTTON_L1 to { resize(-1) },
 		KeyEvent.KEYCODE_BUTTON_R1 to { resize(+1) },
+		KeyEvent.KEYCODE_BUTTON_THUMBL to { nextBackground() },
 	)
+
+	private fun nextBackground()
+	{
+		val m = menu ?: return
+		if(!m.open) { m.show(); lastHudDraw = 0 }
+	}
+
+	// Menú de fondos abierto: se queda con los botones (menos Vista, que sigue en los atajos para no quedarse «pulsado»)
+	override fun dispatchKeyEvent(event: KeyEvent): Boolean
+	{
+		val m = menu
+		if(m != null && m.open && event.keyCode != KeyEvent.KEYCODE_BUTTON_SELECT) { m.handleKey(event); lastHudDraw = 0; return true }
+		return super.dispatchKeyEvent(event)
+	}
+
+	override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean
+	{
+		val m = menu
+		if(m != null && m.open) { m.handleMotion(event); lastHudDraw = 0; return true }
+		return super.dispatchGenericMotionEvent(event)
+	}
 
 	private fun applyScreen()
 	{
@@ -73,8 +108,12 @@ class XboxCinemaActivity : XboxStreamActivity()
 						attached = true
 					}
 					hud = CinemaNative.hudSurface(xr)
+					background?.onReady()
 				}
 			}
+			background?.tick()
+			// el interpolador se crea al adjuntar la salida: mantener el ajuste de luz ambiente
+			session.interpolator?.let { if(it.ambientEnabled != ambient) it.ambientEnabled = ambient }
 			val now = SystemClock.elapsedRealtime()
 			if(now - lastHudDraw >= 500) { lastHudDraw = now; drawHud() }
 			handler.postDelayed(this, 50)
@@ -125,6 +164,20 @@ class XboxCinemaActivity : XboxStreamActivity()
 		val s = hud ?: return
 		val now = SystemClock.elapsedRealtime()
 		val msg = if(now < messageUntil) message else null
+		val m = menu
+		if(m != null && m.open)
+		{
+			CinemaNative.setHudVisible(xr, true)
+			val canvas: Canvas = try { s.lockHardwareCanvas() } catch(e: Throwable) { return }
+			try
+			{
+				canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+				canvas.scale(1f, -1f, canvas.width / 2f, canvas.height / 2f)
+				m.draw(canvas)
+			}
+			finally { s.unlockCanvasAndPost(canvas) }
+			return
+		}
 		val hzValue = CinemaNative.refreshRate(xr)
 		val stats = if(hudMode == 1) session.overlayText(hzValue) else null
 		val showHz = hudMode == 0

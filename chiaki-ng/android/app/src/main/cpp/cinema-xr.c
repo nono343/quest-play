@@ -22,18 +22,23 @@
 #include <unistd.h>
 #include <math.h>
 
+#include "cinema-room.h"
+
 #define TAG "QuestPlayXR"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
 #define HUD_W 1024
-#define HUD_H 256
+#define HUD_H 512   // alto para el menú de fondos; lo que no se dibuja es transparente
 // Fondo 360° (equirectangular): 2:1, lo pinta CinemaBackground.kt con Canvas
 #define ENV_W 2048
 #define ENV_H 1024
 
 // Lo que hay detrás de la pantalla: negro, tu sala (passthrough) o un entorno 360°
-enum { BG_BLACK = 0, BG_PASSTHROUGH = 1, BG_ENVIRONMENT = 2 };
+enum { BG_BLACK = 0, BG_PASSTHROUGH = 1, BG_ENVIRONMENT = 2, BG_ROOM3D = 3 };
+
+// Forma de la pantalla
+enum { CURVE_FULL = 0, CURVE_SOFT = 1, CURVE_FLAT = 2 };
 
 enum { ST_STARTING = 0, ST_READY = 1, ST_ENDED = 2, ST_ERROR = -1 };
 
@@ -49,6 +54,7 @@ typedef struct
 	volatile int quit;
 	volatile int state;
 	volatile float width_m, radius_m;
+	volatile int curve;            // CURVE_*
 	volatile int hud_visible;
 	volatile float refresh;
 	jobject video_surface, hud_surface;   // referencias globales
@@ -113,6 +119,13 @@ typedef struct
 	PFN_xrPassthroughLayerPauseFB ptl_pause;
 	PFN_xrPassthroughLayerResumeFB ptl_resume;
 	PFN_xrPassthroughLayerSetStyleFB ptl_style;
+
+	// Sala de cine 3D (cinema-room.c): se crea la primera vez que se elige
+	CinemaRoom *room;
+	int room_failed;
+	volatile float light[9];       // color de la imagen (izq., centro, der.) para iluminar la sala
+	pthread_mutex_t capture_lock;
+	char *room_capture;            // ruta pedida desde Kotlin para guardar una vista (depuración)
 } Cinema;
 
 static int ok(XrResult r, const char *what)
@@ -246,10 +259,6 @@ static int xr_init(Cinema *c, JNIEnv *env)
 	c->has_layer_settings = has_extension(props, n_ext, XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
 	if(c->has_layer_settings)
 		exts[n++] = XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME;
-	// Niveles de reloj CPU/GPU (para sostener 120 Hz)
-	c->has_perf_ext = has_extension(props, n_ext, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
-	if(c->has_perf_ext)
-		exts[n++] = XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME;
 	// Fondos: entorno 360° y passthrough (opcionales)
 	c->has_equirect = has_extension(props, n_ext, XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME);
 	if(c->has_equirect)
@@ -257,6 +266,10 @@ static int xr_init(Cinema *c, JNIEnv *env)
 	c->has_passthrough = has_extension(props, n_ext, XR_FB_PASSTHROUGH_EXTENSION_NAME);
 	if(c->has_passthrough)
 		exts[n++] = XR_FB_PASSTHROUGH_EXTENSION_NAME;
+	// Niveles de reloj CPU/GPU (para sostener 120 Hz)
+	c->has_perf_ext = has_extension(props, n_ext, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+	if(c->has_perf_ext)
+		exts[n++] = XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME;
 	LOGI("fondos: 360° %s · passthrough %s", c->has_equirect ? "sí" : "no", c->has_passthrough ? "sí" : "no");
 	for(uint32_t i = 0; i < 4; i++)
 		if(!has_extension(props, n_ext, exts[i]))
@@ -643,8 +656,65 @@ static void poll_events(Cinema *c, JNIEnv *env)
 	}
 }
 
+/**
+ * Passthrough (ver tu sala con las cámaras): se crea la primera vez que se elige y luego solo se pausa o
+ * reanuda, así cambiar de fondo es instantáneo. La opacidad oscurece la sala (debajo hay negro).
+ */
+static void update_passthrough(Cinema *c)
+{
+	if(!c->has_passthrough || c->pt_failed)
+		return;
+	int want = c->bg_kind == BG_PASSTHROUGH;
+	if(want && c->pt_layer == XR_NULL_HANDLE)
+	{
+		XrPassthroughCreateInfoFB pci = { XR_TYPE_PASSTHROUGH_CREATE_INFO_FB };
+		pci.flags = XR_PASSTHROUGH_IS_RUNNING_AT_CREATION_BIT_FB;
+		if(!ok(c->pt_create(c->session, &pci, &c->passthrough), "xrCreatePassthroughFB"))
+		{
+			c->passthrough = XR_NULL_HANDLE;
+			c->pt_failed = 1;
+			return;
+		}
+		XrPassthroughLayerCreateInfoFB lci = { XR_TYPE_PASSTHROUGH_LAYER_CREATE_INFO_FB };
+		lci.passthrough = c->passthrough;
+		lci.flags = XR_PASSTHROUGH_IS_RUNNING_AT_CREATION_BIT_FB;
+		lci.purpose = XR_PASSTHROUGH_LAYER_PURPOSE_RECONSTRUCTION_FB;
+		if(!ok(c->ptl_create(c->session, &lci, &c->pt_layer), "xrCreatePassthroughLayerFB"))
+		{
+			c->pt_layer = XR_NULL_HANDLE;
+			c->pt_failed = 1;
+			return;
+		}
+		c->pt_running = 1;
+		c->pt_opacity_applied = -1.0f;
+		LOGI("passthrough activado");
+	}
+	else if(want && !c->pt_running)
+	{
+		c->pt_start(c->passthrough);
+		c->ptl_resume(c->pt_layer);
+		c->pt_running = 1;
+	}
+	else if(!want && c->pt_running)
+	{
+		c->ptl_pause(c->pt_layer);
+		c->pt_pause(c->passthrough);
+		c->pt_running = 0;
+	}
+	if(c->pt_running && fabsf(c->bg_opacity - c->pt_opacity_applied) > 0.001f)
+	{
+		XrPassthroughStyleFB st = { XR_TYPE_PASSTHROUGH_STYLE_FB };
+		st.textureOpacityFactor = c->bg_opacity;
+		st.edgeColor.r = st.edgeColor.g = st.edgeColor.b = st.edgeColor.a = 0.0f;
+		if(ok(c->ptl_style(c->pt_layer, &st), "xrPassthroughLayerSetStyleFB"))
+			c->pt_opacity_applied = c->bg_opacity;
+	}
+}
+
 static void render_frame(Cinema *c)
 {
+	update_passthrough(c);
+
 	XrFrameWaitInfo wi = { XR_TYPE_FRAME_WAIT_INFO };
 	XrFrameState fs = { XR_TYPE_FRAME_STATE };
 	if(!ok(xrWaitFrame(c->session, &wi, &fs), "xrWaitFrame"))
@@ -668,9 +738,33 @@ static void render_frame(Cinema *c)
 	cyl.subImage.imageRect.offset.y = 0;
 	cyl.subImage.imageRect.extent.width = eye_w;
 	cyl.subImage.imageRect.extent.height = c->video_h;
+	// Forma de la pantalla. «radius» es la distancia de la pantalla curva (el ancho ocupa width/radius rad).
+	//   curva: cilindro centrado en el usuario · suave: cilindro del doble de radio con el eje detrás de él
+	//   plana: rectángulo a la distancia en que ocupa el mismo ángulo. rc/cz describen la superficie para la sala 3D.
+	const int curve = c->curve;
+	float rc, cz, dist;
+	if(curve == CURVE_FLAT)
+	{
+		dist = width / (2.0f * tanf(width / radius / 2.0f));
+		rc = 2000.0f;               // un cilindro enorme es un plano a efectos de la sala
+		cz = rc - dist;
+	}
+	else if(curve == CURVE_SOFT)
+	{
+		dist = radius;
+		rc = radius * 2.0f;
+		cz = rc - dist;
+	}
+	else
+	{
+		dist = radius;
+		rc = radius;
+		cz = 0.0f;
+	}
 	cyl.pose.orientation.w = 1.0f;
-	cyl.radius = radius;
-	cyl.centralAngle = width / radius;
+	cyl.pose.position.z = cz;
+	cyl.radius = rc;
+	cyl.centralAngle = width / rc;
 	cyl.aspectRatio = aspect;
 	// Filtro del compositor de Meta: supermuestreo de calidad (filtra sin realzar). Su enfoque NO se usa:
 	// sumado a nuestro CAS creaba halos claros en los bordes que parpadeaban con el movimiento.
@@ -678,6 +772,18 @@ static void render_frame(Cinema *c)
 	settings.layerFlags = XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SUPER_SAMPLING_BIT_FB;
 	if(c->has_layer_settings)
 		cyl.next = &settings;
+
+	// Pantalla plana: un rectángulo con la misma imagen y el mismo filtrado
+	XrCompositionLayerQuad flat = { XR_TYPE_COMPOSITION_LAYER_QUAD };
+	flat.space = c->space;
+	flat.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+	flat.subImage = cyl.subImage;
+	flat.pose.orientation.w = 1.0f;
+	flat.pose.position.z = -dist;
+	flat.size.width = width;
+	flat.size.height = height;
+	if(c->has_layer_settings)
+		flat.next = &settings;
 
 	// Panel del contador: dentro de la pantalla, en la esquina superior izquierda, un poco por delante
 	// de ella y girado para mirar al usuario. Su tamaño va en proporción a la pantalla.
@@ -690,33 +796,91 @@ static void render_frame(Cinema *c)
 	quad.subImage.imageRect.extent.height = HUD_H;
 	const float hud_w = width * 0.34f;
 	const float hud_h = hud_w * HUD_H / HUD_W;
-	const float r = radius * 0.97f;
+	// sobre la superficie de la pantalla (cilindro de radio rc con el eje en z = cz), un 3 % por delante
+	const float r = rc - dist * 0.03f;
 	// ángulo (desde el frente, hacia la izquierda) del centro del panel
-	const float a = cyl.centralAngle / 2.0f - (hud_w / 2.0f) / r - 0.02f;
+	const float a = width / (2.0f * rc) - (hud_w / 2.0f) / r - 0.02f * dist / rc;
 	quad.size.width = hud_w;
 	quad.size.height = hud_h;
 	quad.pose.position.x = -r * sinf(a);
-	quad.pose.position.z = -r * cosf(a);
+	quad.pose.position.z = cz - r * cosf(a);
 	quad.pose.position.y = height / 2.0f - hud_h / 2.0f - height * 0.03f;
 	quad.pose.orientation.y = sinf(a / 2.0f);
 	quad.pose.orientation.w = cosf(a / 2.0f);
 
 	// 3D: una capa por ojo, cada una con su mitad de la imagen lado a lado
 	XrCompositionLayerCylinderKHR cyl_r = cyl;
+	XrCompositionLayerQuad flat_r = flat;
 	if(c->sbs)
 	{
-		cyl.eyeVisibility = XR_EYE_VISIBILITY_LEFT;
-		cyl_r.eyeVisibility = XR_EYE_VISIBILITY_RIGHT;
+		cyl.eyeVisibility = flat.eyeVisibility = XR_EYE_VISIBILITY_LEFT;
+		cyl_r.eyeVisibility = flat_r.eyeVisibility = XR_EYE_VISIBILITY_RIGHT;
 		cyl_r.subImage.imageRect.offset.x = eye_w;
+		flat_r.subImage.imageRect.offset.x = eye_w;
 	}
 
-	const XrCompositionLayerBaseHeader *layers[3];
+	// Fondo, debajo de todo: tu sala (passthrough) o un entorno 360° a distancia infinita
+	XrCompositionLayerPassthroughFB pt = { XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB };
+	pt.flags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+	pt.space = XR_NULL_HANDLE;
+	pt.layerHandle = c->pt_layer;
+	XrCompositionLayerEquirect2KHR eq = { XR_TYPE_COMPOSITION_LAYER_EQUIRECT2_KHR };
+	eq.space = c->space;
+	eq.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+	eq.subImage.swapchain = c->env_sc;
+	eq.subImage.imageRect.extent.width = ENV_W;
+	eq.subImage.imageRect.extent.height = ENV_H;
+	eq.pose.orientation.w = 1.0f;
+	eq.radius = 0.0f;   // infinito
+	eq.centralHorizontalAngle = 2.0f * (float)M_PI;
+	eq.upperVerticalAngle = (float)M_PI / 2.0f;
+	eq.lowerVerticalAngle = -(float)M_PI / 2.0f;
+
+	// Sala 3D: se pinta aquí mismo, para los dos ojos, en una capa de proyección
+	XrCompositionLayerProjection room_layer;
+	int room_ok = 0;
+	if(fs.shouldRender && c->bg_kind == BG_ROOM3D && !c->room_failed)
+	{
+		if(!c->room)
+		{
+			c->room = room_create(c->instance, c->system, c->session);
+			if(!c->room) c->room_failed = 1;
+		}
+		if(c->room)
+		{
+			float light[9];
+			for(int i = 0; i < 9; i++) light[i] = c->light[i];
+			pthread_mutex_lock(&c->capture_lock);
+			char *cap = c->room_capture;
+			c->room_capture = NULL;
+			pthread_mutex_unlock(&c->capture_lock);
+			room_ok = room_render(c->room, c->space, fs.predictedDisplayTime, light, width, rc, cz, height, cap, &room_layer);
+			free(cap);
+		}
+	}
+
+	const XrCompositionLayerBaseHeader *layers[5];
 	uint32_t count = 0;
 	if(fs.shouldRender)
 	{
-		layers[count++] = (const XrCompositionLayerBaseHeader *)&cyl;
-		if(c->sbs)
-			layers[count++] = (const XrCompositionLayerBaseHeader *)&cyl_r;
+		if(room_ok)
+			layers[count++] = (const XrCompositionLayerBaseHeader *)&room_layer;
+		else if(c->bg_kind == BG_PASSTHROUGH && c->pt_running)
+			layers[count++] = (const XrCompositionLayerBaseHeader *)&pt;
+		else if(c->bg_kind == BG_ENVIRONMENT && c->env_sc != XR_NULL_HANDLE)
+			layers[count++] = (const XrCompositionLayerBaseHeader *)&eq;
+		if(curve == CURVE_FLAT)
+		{
+			layers[count++] = (const XrCompositionLayerBaseHeader *)&flat;
+			if(c->sbs)
+				layers[count++] = (const XrCompositionLayerBaseHeader *)&flat_r;
+		}
+		else
+		{
+			layers[count++] = (const XrCompositionLayerBaseHeader *)&cyl;
+			if(c->sbs)
+				layers[count++] = (const XrCompositionLayerBaseHeader *)&cyl_r;
+		}
 		if(c->hud_visible && c->hud_sc != XR_NULL_HANDLE)
 			layers[count++] = (const XrCompositionLayerBaseHeader *)&quad;
 	}
@@ -746,6 +910,14 @@ static void cleanup(Cinema *c, JNIEnv *env)
 {
 	if(c->video_sc) xrDestroySwapchain(c->video_sc);
 	if(c->hud_sc) xrDestroySwapchain(c->hud_sc);
+	if(c->env_sc) xrDestroySwapchain(c->env_sc);
+	room_destroy(c->room);
+	c->room = NULL;
+	if(c->pt_layer) c->ptl_destroy(c->pt_layer);
+	if(c->passthrough) c->pt_destroy(c->passthrough);
+	c->env_sc = XR_NULL_HANDLE;
+	c->pt_layer = XR_NULL_HANDLE;
+	c->passthrough = XR_NULL_HANDLE;
 	if(c->action_set) xrDestroyActionSet(c->action_set);
 	c->action_set = XR_NULL_HANDLE;
 	if(c->space) xrDestroySpace(c->space);
@@ -828,6 +1000,9 @@ JNIEXPORT jlong JNICALL CINEMA_FCN(create)(JNIEnv *env, jobject obj, jobject act
 	c->radius_m = 3.4f;
 	c->hud_visible = 1;
 	c->state = ST_STARTING;
+	pthread_mutex_init(&c->capture_lock, NULL);
+	// luz por defecto (sin partida): blanco cálido tenue
+	for(int i = 0; i < 3; i++) { c->light[i * 3] = 0.55f; c->light[i * 3 + 1] = 0.5f; c->light[i * 3 + 2] = 0.45f; }
 	if(pthread_create(&c->thread, NULL, cinema_thread, c) != 0)
 	{
 		(*env)->DeleteGlobalRef(env, c->activity);
@@ -871,6 +1046,13 @@ JNIEXPORT void JNICALL CINEMA_FCN(setScreen)(JNIEnv *env, jobject obj, jlong ptr
 	c->radius_m = radius_m;
 }
 
+/** Forma de la pantalla: 0 curva, 1 suave, 2 plana. */
+JNIEXPORT void JNICALL CINEMA_FCN(setCurve)(JNIEnv *env, jobject obj, jlong ptr, jint curve)
+{
+	Cinema *c = (Cinema *)(intptr_t)ptr;
+	if(c) c->curve = curve < CURVE_FULL ? CURVE_FULL : (curve > CURVE_FLAT ? CURVE_FLAT : curve);
+}
+
 JNIEXPORT void JNICALL CINEMA_FCN(setHudVisible)(JNIEnv *env, jobject obj, jlong ptr, jboolean visible)
 {
 	Cinema *c = (Cinema *)(intptr_t)ptr;
@@ -891,6 +1073,51 @@ JNIEXPORT void JNICALL CINEMA_FCN(setRumble)(JNIEnv *env, jobject obj, jlong ptr
 	c->rumble[1] = right;
 }
 
+JNIEXPORT jobject JNICALL CINEMA_FCN(environmentSurface)(JNIEnv *env, jobject obj, jlong ptr)
+{
+	Cinema *c = (Cinema *)(intptr_t)ptr;
+	return (c && c->state == ST_READY) ? c->env_surface : NULL;
+}
+
+/** Fondos posibles en estas gafas: bit 0 = passthrough, bit 1 = entorno 360°. Válido con el estado READY. */
+JNIEXPORT jint JNICALL CINEMA_FCN(backgroundSupport)(JNIEnv *env, jobject obj, jlong ptr)
+{
+	Cinema *c = (Cinema *)(intptr_t)ptr;
+	if(!c || c->state != ST_READY) return 0;
+	return (c->has_passthrough && !c->pt_failed ? 1 : 0) | (c->env_sc != XR_NULL_HANDLE ? 2 : 0) | (c->room_failed ? 0 : 4);
+}
+
+/** Color de la imagen (sRGB 0..1: izquierda, centro, derecha) con el que la pantalla ilumina la sala 3D. */
+JNIEXPORT void JNICALL CINEMA_FCN(setScreenLight)(JNIEnv *env, jobject obj, jlong ptr, jfloatArray rgb)
+{
+	Cinema *c = (Cinema *)(intptr_t)ptr;
+	if(!c || !rgb || (*env)->GetArrayLength(env, rgb) < 9) return;
+	jfloat v[9];
+	(*env)->GetFloatArrayRegion(env, rgb, 0, 9, v);
+	for(int i = 0; i < 9; i++) c->light[i] = v[i];
+}
+
+/** Depuración: guardar la vista del ojo izquierdo de la sala 3D en `path` (RGBA crudo, cabecera «ancho alto\n»). */
+JNIEXPORT void JNICALL CINEMA_FCN(captureRoom)(JNIEnv *env, jobject obj, jlong ptr, jstring path)
+{
+	Cinema *c = (Cinema *)(intptr_t)ptr;
+	if(!c || !path) return;
+	const char *p = (*env)->GetStringUTFChars(env, path, NULL);
+	pthread_mutex_lock(&c->capture_lock);
+	free(c->room_capture);
+	c->room_capture = strdup(p);
+	pthread_mutex_unlock(&c->capture_lock);
+	(*env)->ReleaseStringUTFChars(env, path, p);
+}
+
+JNIEXPORT void JNICALL CINEMA_FCN(setBackground)(JNIEnv *env, jobject obj, jlong ptr, jint kind, jfloat opacity)
+{
+	Cinema *c = (Cinema *)(intptr_t)ptr;
+	if(!c) return;
+	c->bg_opacity = opacity < 0.0f ? 0.0f : (opacity > 1.0f ? 1.0f : opacity);
+	c->bg_kind = kind;
+}
+
 JNIEXPORT void JNICALL CINEMA_FCN(destroy)(JNIEnv *env, jobject obj, jlong ptr)
 {
 	Cinema *c = (Cinema *)(intptr_t)ptr;
@@ -899,6 +1126,9 @@ JNIEXPORT void JNICALL CINEMA_FCN(destroy)(JNIEnv *env, jobject obj, jlong ptr)
 	pthread_join(c->thread, NULL);
 	if(c->video_surface) (*env)->DeleteGlobalRef(env, c->video_surface);
 	if(c->hud_surface) (*env)->DeleteGlobalRef(env, c->hud_surface);
+	if(c->env_surface) (*env)->DeleteGlobalRef(env, c->env_surface);
+	free(c->room_capture);
+	pthread_mutex_destroy(&c->capture_lock);
 	(*env)->DeleteGlobalRef(env, c->activity);
 	free(c);
 }
